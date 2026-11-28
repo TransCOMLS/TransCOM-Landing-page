@@ -578,7 +578,7 @@ function updateProfile_(req) {
   var changes = {
     name: text_(p.name, 120),
     line: text_(p.line, 60),
-    phone: text_(p.phone, 20),
+    phone: keepText_(text_(p.phone, 20)),
     nameSpelling: text_(p.nameSpelling, 200).toUpperCase(),
     langPair: text_(p.langPair, 20),
     lang: p.lang === 'en' ? 'en' : 'th'
@@ -586,7 +586,7 @@ function updateProfile_(req) {
   if (!LINE_RE.test(changes.line)) fail_('invalid_line');
   if (changes.phone) {
     var digits = changes.phone.replace(/\D/g, '');
-    if (!/^[+\d][\d\s\-()]*$/.test(changes.phone) || digits.length < 9 || digits.length > 15) fail_('invalid_phone');
+    if (!/^[+\d][\d\s\-()]*$/.test(plainText_(changes.phone)) || digits.length < 9 || digits.length > 15) fail_('invalid_phone');
   }
   return withLock_(function () {
     var users = table_(SHEETS.users, USER_COLS);
@@ -955,7 +955,7 @@ function profile_(u) {
     customerType: typeCode_(u.customerType),
     name: String(u.name || ''),
     line: String(u.line || ''),
-    phone: String(u.phone || ''),
+    phone: phone_(u.phone),
     nameSpelling: String(u.nameSpelling || ''),
     langPair: String(u.langPair || ''),
     lang: u.lang === 'en' ? 'en' : 'th',
@@ -1436,7 +1436,7 @@ function adminJob_(req) {
   var r = jobRow_(table_(SHEETS.jobs, JOB_COLS), req.jobNo);
   var tz = ss_().getSpreadsheetTimeZone();
   var j = staffView_(r, tz);
-  ['name', 'email', 'line', 'phone', 'address', 'assignee', 'cancelRequest', 'folder', 'lang'].forEach(function (k) { j[k] = String(r[k] || ''); });
+  ['name', 'email', 'line', 'phone', 'address', 'assignee', 'cancelRequest', 'folder', 'lang'].forEach(function (k) { j[k] = k === 'phone' ? phone_(r[k]) : String(r[k] || ''); });
   if (isTranslatorJob_(r)) {
     var tr = translatorOf_(email_(r.assignee, true));
     j.translatorJob = true;
@@ -1539,7 +1539,7 @@ function adminUpdateJob_(req) {
     var bill = cleanBill_(req.bill);
     withLock_(function () {
       var t = table_(SHEETS.jobs, JOB_COLS), row = jobRow_(t, jobNo);
-      updateRow_(t, row, { billName: bill.name, billTaxId: bill.taxId, billBranch: bill.branch, billAddress: bill.address });
+      updateRow_(t, row, { billName: bill.name, billTaxId: keepText_(bill.taxId), billBranch: keepText_(bill.branch), billAddress: bill.address });
     });
     note_(r, me.email, bill.name ? 'แก้ข้อมูลออกเอกสาร: ' + bill.name : 'ออกเอกสารในนามลูกค้า (ลบข้อมูลบริษัท)');
   }
@@ -1558,7 +1558,7 @@ function adminUsers_(req) {
   var tz = ss_().getSpreadsheetTimeZone();
   var users = table_(SHEETS.users, USER_COLS).rows.filter(function (u) { return u.email; }).map(function (u) {
     var e = email_(u.email, true);
-    return { email: e, name: String(u.name || ''), phone: String(u.phone || ''), role: roleOf_(e, u),
+    return { email: e, name: String(u.name || ''), phone: phone_(u.phone), role: roleOf_(e, u),
              backupEmail: String(u.backupEmail || ''), hasPassword: !!String(u.passwordHash || ''),
              customerType: typeCode_(u.customerType), jobs: counts[e] || 0,
              createdAt: day_(u.createdAt, tz), lastLoginAt: day_(u.lastLoginAt, tz),
@@ -2020,7 +2020,7 @@ function cleanBill_(b) {
   return out;
 }
 function billOf_(r) {
-  return r && r.billName ? { name: String(r.billName), taxId: String(r.billTaxId || ''), branch: String(r.billBranch || ''), address: String(r.billAddress || '') } : null;
+  return r && r.billName ? { name: String(r.billName), taxId: taxId_(r.billTaxId), branch: plainText_(r.billBranch), address: String(r.billAddress || '') } : null;
 }
 
 function createJob_(req) {
@@ -2069,11 +2069,11 @@ function createJob_(req) {
     var idFolder = ids.length ? folder.createFolder('บัตร-เอกสารราชการ (ลบภายใน ' + CONFIG.idRetentionDays + ' วันหลังยืนยัน)') : null;
     var jobs = table_(SHEETS.jobs, JOB_COLS);
     appendRow_(jobs, {
-      jobNo: jobNo, submittedAt: new Date(), status: '', name: name, email: email, line: line, phone: phone,
+      jobNo: jobNo, submittedAt: new Date(), status: '', name: name, email: email, line: line, phone: keepText_(phone),
       langPair: langPair, category: category, pages: pages, neededBy: neededBy, certified: j.certified === true,
       shipping: shipping, address: address, nameSpelling: text_(j.nameSpelling, 200).toUpperCase(),
       notes: text_(j.notes, 2000), folder: folder.getUrl(), lang: lang, requiresId: requiresId, fileCount: 0,
-      billName: bill.name, billTaxId: bill.taxId, billBranch: bill.branch, billAddress: bill.address
+      billName: bill.name, billTaxId: keepText_(bill.taxId), billBranch: keepText_(bill.branch), billAddress: bill.address
     });
     cache.put('jobs:' + email, String(sent + 1), 3600);
     var up = {
@@ -2347,10 +2347,10 @@ function sendNewJobMails_(r) {
 
   // 2) Notice to the provider, with everything needed to quote
   var all = summaryTh.concat([
-    ['ชื่อ', r.name], ['อีเมล', r.email], ['LINE ID', r.line || '-'], ['โทรศัพท์', r.phone || '-'],
+    ['ชื่อ', r.name], ['อีเมล', r.email], ['LINE ID', r.line || '-'], ['โทรศัพท์', phone_(r.phone) || '-'],
     ['การสะกดชื่อ', r.nameSpelling || '-'], ['ที่อยู่จัดส่ง', r.address || '-'], ['หมายเหตุ', r.notes || '-'],
     ['แนบบัตร (ทะเบียนราษฎร)', yesNo_(r.requiresId, true)],
-    ['ออกเอกสารในนาม', r.billName ? r.billName + ' · เลขผู้เสียภาษี ' + r.billTaxId + (r.billBranch ? ' · ' + r.billBranch : '') + ' · ' + r.billAddress : 'ชื่อลูกค้า'],
+    ['ออกเอกสารในนาม', r.billName ? r.billName + ' · เลขผู้เสียภาษี ' + taxId_(r.billTaxId) + (r.billBranch ? ' · ' + r.billBranch : '') + ' · ' + r.billAddress : 'ชื่อลูกค้า'],
     ['ชีต Jobs', '<a href="' + esc_(ss_().getUrl()) + '" style="color:#006192">เปิดชีต Jobs</a>', true]
   ]);
   MailApp.sendEmail({
@@ -3400,7 +3400,7 @@ function recordPayment_(q, ch, linkId) {
       member: isMember, points: isMember ? Math.floor(amount / CONFIG.bahtPerPoint) : 0,
       status: 'ชำระแล้ว', chargeId: String(ch.chargeId), linkId: String(linkId), mode: modeLabel_(mode),
       // kept with the payment: receipts outlive the job's personal data (purgeDueJobs)
-      billName: String(r.billName || ''), billTaxId: String(r.billTaxId || ''), billBranch: String(r.billBranch || ''), billAddress: String(r.billAddress || '')
+      billName: String(r.billName || ''), billTaxId: keepText_(taxId_(r.billTaxId)), billBranch: keepText_(plainText_(r.billBranch)), billAddress: String(r.billAddress || '')
     };
     appendRow_(pays, made);
     var t = table_(SHEETS.quotes, QUOTE_COLS);
@@ -3949,6 +3949,16 @@ function bool_(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 // Digits a sheet would turn into a number (leading 0 lost): keep as text
 function keepText_(v) { v = String(v || ''); return /^\d/.test(v) ? "'" + v : v; }
 function plainText_(v) { return String(v == null ? '' : v).replace(/^'/, ''); }
+// Owner 2026-11-28: Sheets turned "0993000302354" / "0806297450" into numbers and dropped the leading 0.
+// Written with keepText_ from now on; older cells (stored as numbers) are repaired when read.
+function taxId_(v) {
+  var s = plainText_(v).replace(/[\s-]/g, '');
+  return typeof v === 'number' && /^\d{1,12}$/.test(s) ? ('0000000000000' + s).slice(-13) : s;
+}
+function phone_(v) {
+  var s = plainText_(v);
+  return typeof v === 'number' && /^\d{8,9}$/.test(s) ? '0' + s : s;   // Thai numbers start with 0 (9–10 digits)
+}
 function list_(v) { return String(v || '').split(/[,\s]+/).filter(String); }
 function round2_(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function sameName_(a, b) {
@@ -3962,7 +3972,7 @@ function translatorObj_(r, tz) {
   var rate = r.rate === '' || r.rate == null ? CONFIG.translator.rate : Number(r.rate);
   return {
     email: email_(r.email, true), status: codeOf_(TRANSLATOR_STATUSES, r.status, 'applied'),
-    name: String(r.name || ''), idNumber: plainText_(r.idNumber), address: String(r.address || ''), phone: plainText_(r.phone),
+    name: String(r.name || ''), idNumber: taxId_(r.idNumber), address: String(r.address || ''), phone: phone_(r.phone),
     pairs: list_(r.pairs), categories: list_(r.categories), level: String(r.level || ''), experience: String(r.experience || ''),
     testType: String(r.testType || ''), testScore: plainText_(r.testScore), testResult: String(r.testResult || '') === 'ผ่าน' ? 'pass' : String(r.testResult || '') ? 'review' : '',
     bankName: String(r.bankName || ''), bankAccount: plainText_(r.bankAccount), bankAccountName: String(r.bankAccountName || ''),
@@ -4598,7 +4608,7 @@ function accEvidence_(v) {
 function accEntryObj_(r, tz) {
   return {
     id: String(r.id), date: day_(r.date, tz), kind: codeOf_(ACC_KINDS, r.kind, 'expense'), category: String(r.category || ''),
-    description: String(r.description || ''), party: String(r.party || ''), partyTaxId: plainText_(r.partyTaxId), partyAddress: String(r.partyAddress || ''),
+    description: String(r.description || ''), party: String(r.party || ''), partyTaxId: taxId_(r.partyTaxId), partyAddress: String(r.partyAddress || ''),
     docNo: plainText_(r.docNo), amount: money_(r.amount), wht: money_(r.wht), whtCertNo: String(r.whtCertNo || ''), method: String(r.method || ''),
     evidence: accEvidence_(r.evidence), note: String(r.note || ''), status: codeOf_(ACC_STATUSES, r.status, 'active'), voidReason: String(r.voidReason || ''),
     createdAt: iso_(r.createdAt), createdBy: String(r.createdBy || ''), updatedAt: iso_(r.updatedAt), updatedBy: String(r.updatedBy || '')
@@ -4891,7 +4901,7 @@ function accReceipts_(req) {
     return p.receiptNo && modeCode_(p.mode) === mode && day_(p.paidAt, tz).slice(0, 4) === year;
   }).map(function (p) {
     var o = payObj_(p, tz, true);
-    return { no: o.receiptNo, date: o.paidDay, jobNo: o.jobNo, name: String(p.billName || p.name || ''), taxId: plainText_(p.billTaxId),
+    return { no: o.receiptNo, date: o.paidDay, jobNo: o.jobNo, name: String(p.billName || p.name || ''), taxId: taxId_(p.billTaxId),
              amount: o.amount, method: o.method, status: o.status, refundAmount: o.refundAmount, refundDay: o.refundDay, receiptUrl: o.receiptUrl };
   }).sort(function (a, b) { return a.no < b.no ? -1 : a.no > b.no ? 1 : 0; });
   var series = {};

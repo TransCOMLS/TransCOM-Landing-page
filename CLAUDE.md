@@ -371,6 +371,9 @@ provider manages all jobs from one Google Sheet, with no paid server.
       rough-gem trade variant — not used.
       Frontend: `js/accounting.js` (loaded on demand by portal.js `draw()` for `acc-*` views; uses `App.portal.h` helpers; exposes
       `App.accounting.whtDoc`). Tests: unit/accounting.js, e2e/accounting.js.
+- [x] Leading zeros (owner 2026-11-28): Sheets turned a company tax ID "0993000302354" and phone numbers into numbers, dropping the
+      leading 0 (then the 13-digit check refused to save). Tax IDs, branch codes and phones are written with `keepText_`; reads go through
+      `taxId_` (number → 13 digits) and `phone_` (number → leading 0). Test: unit/leadingzero.js.
 - [x] Letterhead (owner 2026-11-19): `docPdf_(html, name)` = HTML → Google Doc (Drive API import with `ScriptApp.getOAuthToken()`) →
       `letterhead_` (A4, logo `img/letterhead-logo.png` fetched from the live site, shop name + contacts, navy/blue bar, footer with
       RECEIPT_ADDRESS + RECEIPT_TAX_ID, Sarabun everywhere) → PDF, temp Doc trashed; plain HTML→PDF if anything fails. Used for the translator
@@ -401,7 +404,7 @@ The owner asked to stop after each phase and show the result before continuing.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 35 suites, ~1,166 checks (2026-11-19). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 36 suites, ~1,174 checks (2026-11-28). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.
