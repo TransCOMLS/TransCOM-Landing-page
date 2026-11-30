@@ -77,7 +77,7 @@
   ]
 }
   </script>
-  <link rel="stylesheet" href="css/style.css?v=20261119c">
+  <link rel="stylesheet" href="css/style.css?v=20261130a">
   <script>
     /* Theme before first paint (no white flash in dark mode). Logic lives in js/app.js. */
     (function () {
@@ -1059,7 +1059,9 @@
           <li data-i18n="pay.beam.back"></li>
         </ul>
       </div>
-      <div class="busy-actions" id="busy-actions" hidden><button type="button" class="btn btn-primary btn-block" id="busy-ok" data-i18n="busy.ok"></button></div>
+      <p class="busy-ref" id="busy-ref" hidden></p>
+      <div class="busy-actions" id="busy-actions" hidden><button type="button" class="btn btn-primary btn-block" id="busy-ok" data-i18n="busy.ok"></button>
+        <button type="button" class="btn-link busy-report" id="busy-report" data-i18n="report.open" hidden></button></div>
     </div>
   </dialog>
 
@@ -1140,24 +1142,25 @@
       <div class="footer-legal">
         <button type="button" class="footer-link" data-goto="terms" data-i18n="footer.terms"></button>
         <button type="button" class="footer-link" data-goto="privacy" data-i18n="footer.privacy"></button>
+        <button type="button" class="footer-link" data-report data-i18n="report.footer"></button>
       </div>
     </div>
   </footer>
 
   <noscript><p class="noscript">Please enable JavaScript. / กรุณาเปิดใช้งาน JavaScript</p></noscript>
 
-  <script src="js/config.js?v=20261119c"></script>
-  <script src="js/i18n.js?v=20261119c"></script>
+  <script src="js/config.js?v=20261130a"></script>
+  <script src="js/i18n.js?v=20261130a"></script>
   <script>
     /* English text only when the saved language is English (Thai visitors skip ~20 KB); otherwise app.js loads it on the first switch */
-    try { if (localStorage.getItem("tr_lang") === "en") document.write('<script src="js/i18n-en.js?v=20261119c"><\/script>'); } catch (e) { /* storage blocked: Thai */ }
+    try { if (localStorage.getItem("tr_lang") === "en") document.write('<script src="js/i18n-en.js?v=20261130a"><\/script>'); } catch (e) { /* storage blocked: Thai */ }
   </script>
-  <script src="js/app.js?v=20261119c"></script>
-  <script src="js/account.js?v=20261119c"></script>
-  <script src="js/submit.js?v=20261119c"></script>
-  <script src="js/track.js?v=20261119c"></script>
-  <script src="js/verify.js?v=20261119c"></script>
-  <script src="js/pay.js?v=20261119c"></script>
-  <script src="js/home.js?v=20261119c"></script>
+  <script src="js/app.js?v=20261130a"></script>
+  <script src="js/account.js?v=20261130a"></script>
+  <script src="js/submit.js?v=20261130a"></script>
+  <script src="js/track.js?v=20261130a"></script>
+  <script src="js/verify.js?v=20261130a"></script>
+  <script src="js/pay.js?v=20261130a"></script>
+  <script src="js/home.js?v=20261130a"></script>
 </body>
 </html>

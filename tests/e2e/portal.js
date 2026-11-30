@@ -150,7 +150,7 @@ const tokens = { customer: cust, staff, admin };
       await p.locator('#dash-view .job-item-btn', { hasText: j1 }).click(); await p.waitForSelector('#a-status');
       await p.selectOption('#a-status', 'delivered');
       await p.locator('#dash-view .dash-card', { has: p.locator('#a-status') }).locator('button', { hasText: 'บันทึกข้อมูล' }).click();
-      await p.waitForFunction(() => document.querySelector('#dash-view .job-top .status-chip').textContent === 'ส่งมอบแล้ว');
+      await p.waitForFunction(() => { const c = document.querySelector('#dash-view .job-top .status-chip'); return c && c.textContent === 'ส่งมอบแล้ว'; });
       ok(g.mail.some(m => m.to === 'nida@example.com' && /ส่งมอบแล้ว/.test(m.subject) && new RegExp(j1).test(m.subject)), 'admin delivers from the site; customer emailed');
     }
     await click(p, 'ผู้ใช้และบทบาท'); await p.waitForSelector('.dash-user');

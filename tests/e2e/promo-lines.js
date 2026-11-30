@@ -48,7 +48,7 @@ ok(pr && pr.text.en.endsWith('END-MARK') && pr.text.th.includes('\n'), 'getConte
       await p.waitForTimeout(200);
       ok((await p.textContent('#post-dialog-title')).includes('Grand Opening'), 'language switch while open shows the same offer');
     }
-    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(400);   // fade-out, then focus goes back
     ok(await p.evaluate(() => document.activeElement && document.activeElement.classList.contains('promo-read')), tag + ' focus returns to "read more"');
     const o = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(o <= 0, tag + ' no horizontal scroll'); ok(!errs.length, tag + ' no console errors ' + JSON.stringify(errs));

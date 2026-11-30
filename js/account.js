@@ -54,11 +54,18 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         clearTimeout(timer);
-        if (!res || !res.ok) throw apiError((res && res.error) || "server");
+        if (!res || !res.ok) {
+          var e = apiError((res && res.error) || "server");
+          if (res && res.ref) e.ref = res.ref;          // unexpected server error: reference code from ErrorLog
+          if (App.noteError) App.noteError(e, action);
+          throw e;
+        }
         return res;
       }, function () {
         clearTimeout(timer);
-        throw apiError("network");
+        var e = apiError("network");
+        if (App.noteError) App.noteError(e, action);    // gets a C-… code kept on this device for a report
+        throw e;
       });
   }
 
@@ -70,7 +77,7 @@
     if (code === "invalid_phone") return t("err.phone");
     var key = "acct.err." + code;
     var txt = t(key);
-    return txt === key ? t("acct.err.server") : txt;
+    return (txt === key ? t("acct.err.server") : txt) + (App.refNote ? App.refNote(err) : "");
   }
 
   /* ---------- session ---------- */

@@ -374,6 +374,23 @@ provider manages all jobs from one Google Sheet, with no paid server.
 - [x] Leading zeros (owner 2026-11-28): Sheets turned a company tax ID "0993000302354" and phone numbers into numbers, dropping the
       leading 0 (then the 13-digit check refused to save). Tax IDs, branch codes and phones are written with `keepText_`; reads go through
       `taxId_` (number → 13 digits) and `phone_` (number → leading 0). Test: unit/leadingzero.js.
+- [x] Pop-ups, error codes, problem reports, DBD fallback (owner 2026-11-30):
+      - All `<dialog>` pop-ups open/close with a short fade: app.js `openDialog` / `closeDialog(dlg, after)` (adds `.is-closing` 0.2 s,
+        reopening cancels) / `softClose` (Escape + backdrop); busy, policy, post and report dialogs use them. Reduced motion: instant.
+      - portal.js `load()` shows the slow-load pop-up only while the account page is visible (it also loads in the background).
+      - Code.gs `doPost`: an error without `err.code` → `{error:'server', ref:'E-yyMMdd-XXXX'}` + a row in "ErrorLog" (action, message,
+        stack — never the request). account.js api attaches `err.ref`; `App.noteError` keeps the last 10 errors on the device and gives
+        `C-…` (network) refs; page script errors get `J-…`. `App.refNote(err)` adds "(รหัสอ้างอิง …)" to messages; `App.busy.fail({err})`
+        shows the code on its own line + "report this problem" (`#busy-ref`, `#busy-report`).
+      - `js/report.js` (on demand via `App.openReport({ref})`, footer `[data-report]` link): text ≥10, guest e-mail optional, screenshot
+        (PNG/JPG/WebP, big ones shrunk to JPEG), technical details (page hash + path without query, version, browser, viewport, role,
+        recent errors; can be unticked), honeypot. Code.gs `reportProblem` → "Reports" (REPORT_COLS, statuses ใหม่/กำลังแก้/แก้แล้ว),
+        screenshot in private Drive `REPORTS_FOLDER_ID`, mail to the shop (reply-to the reporter); 5/h per person, 20/h guests, 60/h all.
+        Admin `a-reports` (reports + system errors tabs; `adminReports`, `adminReportUpdate`, `adminReportFile`), overview `reportsNew`.
+      - DBD badge: if DBD's picture fails to load, app.js `initDbdBadge` adds `.is-broken` (CSS hides DBD's plate) and our own
+        `.dbd-fallback` text link to the same DBD page; DBD's snippet stays untouched. Cause on the owner's phone unknown (DBD's
+        server is unreachable from here to test).
+      Tests: unit/reports.js, e2e/report.js.
 - [x] Letterhead (owner 2026-11-19): `docPdf_(html, name)` = HTML → Google Doc (Drive API import with `ScriptApp.getOAuthToken()`) →
       `letterhead_` (A4, logo `img/letterhead-logo.png` fetched from the live site, shop name + contacts, navy/blue bar, footer with
       RECEIPT_ADDRESS + RECEIPT_TAX_ID, Sarabun everywhere) → PDF, temp Doc trashed; plain HTML→PDF if anything fails. Used for the translator
@@ -404,7 +421,7 @@ The owner asked to stop after each phase and show the result before continuing.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 36 suites, ~1,174 checks (2026-11-28). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 38 suites, ~1,218 checks (2026-11-30). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.
@@ -415,5 +432,5 @@ After each phase, republish it with the Artifact tool, passing that URL as `url`
 Publish `index.html` with its `<!DOCTYPE>`, `<html>`, `<head>`/`<body>` tags and the charset/viewport
 metas removed (title, the stylesheet link and the theme script stay), plus `css/style.css`, the 12
 `css/fonts/*.woff2` files, the `js/*.js` files (config, i18n, i18n-en, terms, app, account, submit, track, verify,
-pay, portal, accounting, home, qr, stamp, translator-docs, vendor/pdf-lib.min.js) and `img/seal.png` and the two `img/*.svg` logos under the same paths via `files`. Add `.site-header { top: env(safe-area-inset-top, 0px); }`
+pay, portal, accounting, report, home, qr, stamp, translator-docs, vendor/pdf-lib.min.js) and `img/seal.png` and the two `img/*.svg` logos under the same paths via `files`. Add `.site-header { top: env(safe-area-inset-top, 0px); }`
 inline for that copy only.

@@ -313,13 +313,10 @@
       go.type = "button";
       go.className = "btn btn-primary btn-block";
       go.textContent = t("news.more");
-      go.addEventListener("click", function () { dlg.close(); App.showTab(n.cta, { focusHeading: true }); });
+      go.addEventListener("click", function () { App.closeDialog(dlg, function () { App.showTab(n.cta, { focusHeading: true }); }); });
       foot.appendChild(go);
     }
-    if (!dlg.open) {
-      document.documentElement.classList.add("modal-open");
-      dlg.showModal();
-    }
+    App.openDialog(dlg);
     $(".modal-body", dlg).scrollTop = 0;
     $(".modal-close", dlg).focus();
   }
@@ -328,9 +325,9 @@
     var dlg = $("#post-dialog");
     if (!dlg) return;
     Array.prototype.forEach.call(dlg.querySelectorAll("[data-close-modal]"), function (b) {
-      b.addEventListener("click", function () { dlg.close(); });
+      b.addEventListener("click", function () { App.closeDialog(dlg); });
     });
-    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    App.softClose(dlg);
     dlg.addEventListener("close", function () {
       document.documentElement.classList.remove("modal-open");
       // The grid is rebuilt on a language switch, so fall back to the card at the same place

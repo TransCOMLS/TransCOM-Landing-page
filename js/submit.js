@@ -56,7 +56,7 @@
     var txt = t(key);
     if (txt !== key) return txt;
     if (/^invalid_|consent|files_required|id_required/.test(code)) return t("submit.err.check");
-    return t("submit.err.server");
+    return t("submit.err.server") + App.refNote(err);
   }
 
   function send(d) {
