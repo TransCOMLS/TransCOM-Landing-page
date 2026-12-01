@@ -33,7 +33,7 @@ C.appendRow_(C.table_('Payouts', C.PAYOUT_COLS), { month: last, email: 'tr@examp
 (async () => {
   const b = await chromium.launch();
   async function open(w, h, scheme, token) {
-    const ctx = await b.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, acceptDownloads: true });
+    const ctx = await b.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, acceptDownloads: true, timezoneId: 'Asia/Bangkok' });
     await ctx.addInitScript(tk2 => { try { localStorage.setItem('tr_session', tk2); localStorage.setItem('tr_lang', 'th'); } catch (e) {} }, token);
     await ctx.route('**/js/config.js*', async rt => { const res = await rt.fetch(); rt.fulfill({ response: res, body: (await res.text()).replace(/appsScriptUrl: "[^"]*"/, `appsScriptUrl: "${URL}"`) }); });
     await ctx.route(URL, async rt => rt.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(P(JSON.parse(rt.request().postData()))) }));

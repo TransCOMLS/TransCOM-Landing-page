@@ -130,7 +130,8 @@ var SHEETS = { users: 'Users', jobs: 'Jobs', sessions: '_sessions', promotions: 
               coupons: 'Coupons', couponUses: 'CouponUses', certs: 'Certificates',
               quotes: 'Quotes', payments: 'Payments', rewards: 'Rewards', redemptions: 'Redemptions',
               translators: 'Translators', payouts: 'Payouts',
-              ledger: 'Ledger', accCats: 'AccountCategories', accLog: 'AccountLog' };
+              ledger: 'Ledger', accCats: 'AccountCategories', accLog: 'AccountLog',
+              errors: 'ErrorLog', reports: 'Reports' };
 
 // Column headers (Thai, for the owner) and the keys the code uses.
 // Columns are found by header text, so the owner may reorder them.
@@ -374,13 +375,17 @@ function doGet(e) {
 function doPost(e) {
   var out;
   if (e && e.parameter && e.parameter.hook) return json_(beamHook_(e));   // Beam webhook (Phase 6)
+  var req = {};
   try {
-    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var action = ACTIONS[req.action];
     out = action ? action(req) : { ok: false, error: 'unknown_action' };
   } catch (err) {
-    if (!err.code) console.error(err && err.stack || err);
-    out = { ok: false, error: err.code || 'server' };
+    if (!err.code) {
+      console.error(err && err.stack || err);
+      // owner 2026-11-30: unexpected errors get a reference code the person can quote (details in "ErrorLog")
+      out = { ok: false, error: 'server', ref: logError_(req && req.action, err) };
+    } else out = { ok: false, error: err.code };
   }
   return json_(out);
 }
@@ -486,7 +491,14 @@ var ACTIONS = {
   accWht: accWht_,
   accTaxYear: accTaxYear_,
   accClose: accClose_,
-  accLog: accLogList_
+  accLog: accLogList_,
+  // error codes + problem reports (owner 2026-11-30)
+  reportProblem: reportProblem_,
+  adminReports: adminReports_,
+  adminReportUpdate: adminReportUpdate_,
+  adminReportFile: adminReportFile_,
+  adminReportExport: adminReportExport_,
+  adminReportBatchDone: adminReportBatchDone_
 };
 
 /* ======================================================================
@@ -578,7 +590,7 @@ function updateProfile_(req) {
   var changes = {
     name: text_(p.name, 120),
     line: text_(p.line, 60),
-    phone: text_(p.phone, 20),
+    phone: keepText_(text_(p.phone, 20)),
     nameSpelling: text_(p.nameSpelling, 200).toUpperCase(),
     langPair: text_(p.langPair, 20),
     lang: p.lang === 'en' ? 'en' : 'th'
@@ -586,7 +598,7 @@ function updateProfile_(req) {
   if (!LINE_RE.test(changes.line)) fail_('invalid_line');
   if (changes.phone) {
     var digits = changes.phone.replace(/\D/g, '');
-    if (!/^[+\d][\d\s\-()]*$/.test(changes.phone) || digits.length < 9 || digits.length > 15) fail_('invalid_phone');
+    if (!/^[+\d][\d\s\-()]*$/.test(plainText_(changes.phone)) || digits.length < 9 || digits.length > 15) fail_('invalid_phone');
   }
   return withLock_(function () {
     var users = table_(SHEETS.users, USER_COLS);
@@ -955,7 +967,7 @@ function profile_(u) {
     customerType: typeCode_(u.customerType),
     name: String(u.name || ''),
     line: String(u.line || ''),
-    phone: String(u.phone || ''),
+    phone: phone_(u.phone),
     nameSpelling: String(u.nameSpelling || ''),
     langPair: String(u.langPair || ''),
     lang: u.lang === 'en' ? 'en' : 'th',
@@ -1393,7 +1405,8 @@ function adminOverview_(req) {
   });
   return { ok: true, counts: counts, open: open, dueSoon: dueSoon, overdue: overdue,
            cancelRequests: cancelRequests, ready: ready, unassigned: unassigned, months: months,
-           visits: visitStats_(), mailQuota: mailQuota_(), money: moneyStats_() };
+           visits: visitStats_(), mailQuota: mailQuota_(), money: moneyStats_(),
+           reportsNew: rowsIfSheet_(SHEETS.reports, REPORT_COLS).filter(function (r) { return r.id && codeOf_(REPORT_STATUSES, r.status, 'new') === 'new'; }).length };
 }
 
 function adminJobs_(req) {
@@ -1436,7 +1449,7 @@ function adminJob_(req) {
   var r = jobRow_(table_(SHEETS.jobs, JOB_COLS), req.jobNo);
   var tz = ss_().getSpreadsheetTimeZone();
   var j = staffView_(r, tz);
-  ['name', 'email', 'line', 'phone', 'address', 'assignee', 'cancelRequest', 'folder', 'lang'].forEach(function (k) { j[k] = String(r[k] || ''); });
+  ['name', 'email', 'line', 'phone', 'address', 'assignee', 'cancelRequest', 'folder', 'lang'].forEach(function (k) { j[k] = k === 'phone' ? phone_(r[k]) : String(r[k] || ''); });
   if (isTranslatorJob_(r)) {
     var tr = translatorOf_(email_(r.assignee, true));
     j.translatorJob = true;
@@ -1539,7 +1552,7 @@ function adminUpdateJob_(req) {
     var bill = cleanBill_(req.bill);
     withLock_(function () {
       var t = table_(SHEETS.jobs, JOB_COLS), row = jobRow_(t, jobNo);
-      updateRow_(t, row, { billName: bill.name, billTaxId: bill.taxId, billBranch: bill.branch, billAddress: bill.address });
+      updateRow_(t, row, { billName: bill.name, billTaxId: keepText_(bill.taxId), billBranch: keepText_(bill.branch), billAddress: bill.address });
     });
     note_(r, me.email, bill.name ? 'แก้ข้อมูลออกเอกสาร: ' + bill.name : 'ออกเอกสารในนามลูกค้า (ลบข้อมูลบริษัท)');
   }
@@ -1558,7 +1571,7 @@ function adminUsers_(req) {
   var tz = ss_().getSpreadsheetTimeZone();
   var users = table_(SHEETS.users, USER_COLS).rows.filter(function (u) { return u.email; }).map(function (u) {
     var e = email_(u.email, true);
-    return { email: e, name: String(u.name || ''), phone: String(u.phone || ''), role: roleOf_(e, u),
+    return { email: e, name: String(u.name || ''), phone: phone_(u.phone), role: roleOf_(e, u),
              backupEmail: String(u.backupEmail || ''), hasPassword: !!String(u.passwordHash || ''),
              customerType: typeCode_(u.customerType), jobs: counts[e] || 0,
              createdAt: day_(u.createdAt, tz), lastLoginAt: day_(u.lastLoginAt, tz),
@@ -2020,7 +2033,7 @@ function cleanBill_(b) {
   return out;
 }
 function billOf_(r) {
-  return r && r.billName ? { name: String(r.billName), taxId: String(r.billTaxId || ''), branch: String(r.billBranch || ''), address: String(r.billAddress || '') } : null;
+  return r && r.billName ? { name: String(r.billName), taxId: taxId_(r.billTaxId), branch: plainText_(r.billBranch), address: String(r.billAddress || '') } : null;
 }
 
 function createJob_(req) {
@@ -2069,11 +2082,11 @@ function createJob_(req) {
     var idFolder = ids.length ? folder.createFolder('บัตร-เอกสารราชการ (ลบภายใน ' + CONFIG.idRetentionDays + ' วันหลังยืนยัน)') : null;
     var jobs = table_(SHEETS.jobs, JOB_COLS);
     appendRow_(jobs, {
-      jobNo: jobNo, submittedAt: new Date(), status: '', name: name, email: email, line: line, phone: phone,
+      jobNo: jobNo, submittedAt: new Date(), status: '', name: name, email: email, line: line, phone: keepText_(phone),
       langPair: langPair, category: category, pages: pages, neededBy: neededBy, certified: j.certified === true,
       shipping: shipping, address: address, nameSpelling: text_(j.nameSpelling, 200).toUpperCase(),
       notes: text_(j.notes, 2000), folder: folder.getUrl(), lang: lang, requiresId: requiresId, fileCount: 0,
-      billName: bill.name, billTaxId: bill.taxId, billBranch: bill.branch, billAddress: bill.address
+      billName: bill.name, billTaxId: keepText_(bill.taxId), billBranch: keepText_(bill.branch), billAddress: bill.address
     });
     cache.put('jobs:' + email, String(sent + 1), 3600);
     var up = {
@@ -2347,10 +2360,10 @@ function sendNewJobMails_(r) {
 
   // 2) Notice to the provider, with everything needed to quote
   var all = summaryTh.concat([
-    ['ชื่อ', r.name], ['อีเมล', r.email], ['LINE ID', r.line || '-'], ['โทรศัพท์', r.phone || '-'],
+    ['ชื่อ', r.name], ['อีเมล', r.email], ['LINE ID', r.line || '-'], ['โทรศัพท์', phone_(r.phone) || '-'],
     ['การสะกดชื่อ', r.nameSpelling || '-'], ['ที่อยู่จัดส่ง', r.address || '-'], ['หมายเหตุ', r.notes || '-'],
     ['แนบบัตร (ทะเบียนราษฎร)', yesNo_(r.requiresId, true)],
-    ['ออกเอกสารในนาม', r.billName ? r.billName + ' · เลขผู้เสียภาษี ' + r.billTaxId + (r.billBranch ? ' · ' + r.billBranch : '') + ' · ' + r.billAddress : 'ชื่อลูกค้า'],
+    ['ออกเอกสารในนาม', r.billName ? r.billName + ' · เลขผู้เสียภาษี ' + taxId_(r.billTaxId) + (r.billBranch ? ' · ' + r.billBranch : '') + ' · ' + r.billAddress : 'ชื่อลูกค้า'],
     ['ชีต Jobs', '<a href="' + esc_(ss_().getUrl()) + '" style="color:#006192">เปิดชีต Jobs</a>', true]
   ]);
   MailApp.sendEmail({
@@ -2694,6 +2707,8 @@ function installTriggers_() {
   if (have.indexOf('purgeDueJobs') === -1) ScriptApp.newTrigger('purgeDueJobs').timeBased().everyDays(1).atHour(3).create();
   if (have.indexOf('checkPayments') === -1) ScriptApp.newTrigger('checkPayments').timeBased().everyMinutes(15).create();
   if (have.indexOf('translatorChecks') === -1) ScriptApp.newTrigger('translatorChecks').timeBased().everyHours(1).create();
+  // owner 2026-12-01: monthly summary of problem reports, 1st of the month
+  if (have.indexOf('reportsDigest') === -1) ScriptApp.newTrigger('reportsDigest').timeBased().onMonthDay(1).atHour(8).create();
 }
 
 /* ======================================================================
@@ -3400,7 +3415,7 @@ function recordPayment_(q, ch, linkId) {
       member: isMember, points: isMember ? Math.floor(amount / CONFIG.bahtPerPoint) : 0,
       status: 'ชำระแล้ว', chargeId: String(ch.chargeId), linkId: String(linkId), mode: modeLabel_(mode),
       // kept with the payment: receipts outlive the job's personal data (purgeDueJobs)
-      billName: String(r.billName || ''), billTaxId: String(r.billTaxId || ''), billBranch: String(r.billBranch || ''), billAddress: String(r.billAddress || '')
+      billName: String(r.billName || ''), billTaxId: keepText_(taxId_(r.billTaxId)), billBranch: keepText_(plainText_(r.billBranch)), billAddress: String(r.billAddress || '')
     };
     appendRow_(pays, made);
     var t = table_(SHEETS.quotes, QUOTE_COLS);
@@ -3949,6 +3964,16 @@ function bool_(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 // Digits a sheet would turn into a number (leading 0 lost): keep as text
 function keepText_(v) { v = String(v || ''); return /^\d/.test(v) ? "'" + v : v; }
 function plainText_(v) { return String(v == null ? '' : v).replace(/^'/, ''); }
+// Owner 2026-11-28: Sheets turned "0993000302354" / "0806297450" into numbers and dropped the leading 0.
+// Written with keepText_ from now on; older cells (stored as numbers) are repaired when read.
+function taxId_(v) {
+  var s = plainText_(v).replace(/[\s-]/g, '');
+  return typeof v === 'number' && /^\d{1,12}$/.test(s) ? ('0000000000000' + s).slice(-13) : s;
+}
+function phone_(v) {
+  var s = plainText_(v);
+  return typeof v === 'number' && /^\d{8,9}$/.test(s) ? '0' + s : s;   // Thai numbers start with 0 (9–10 digits)
+}
 function list_(v) { return String(v || '').split(/[,\s]+/).filter(String); }
 function round2_(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function sameName_(a, b) {
@@ -3962,7 +3987,7 @@ function translatorObj_(r, tz) {
   var rate = r.rate === '' || r.rate == null ? CONFIG.translator.rate : Number(r.rate);
   return {
     email: email_(r.email, true), status: codeOf_(TRANSLATOR_STATUSES, r.status, 'applied'),
-    name: String(r.name || ''), idNumber: plainText_(r.idNumber), address: String(r.address || ''), phone: plainText_(r.phone),
+    name: String(r.name || ''), idNumber: taxId_(r.idNumber), address: String(r.address || ''), phone: phone_(r.phone),
     pairs: list_(r.pairs), categories: list_(r.categories), level: String(r.level || ''), experience: String(r.experience || ''),
     testType: String(r.testType || ''), testScore: plainText_(r.testScore), testResult: String(r.testResult || '') === 'ผ่าน' ? 'pass' : String(r.testResult || '') ? 'review' : '',
     bankName: String(r.bankName || ''), bankAccount: plainText_(r.bankAccount), bankAccountName: String(r.bankAccountName || ''),
@@ -4324,10 +4349,14 @@ function statement_(email, month, rate, tz, jobsTable) {
   }
   return out;
 }
+// The last n months, newest first, counted from today in the spreadsheet's time zone (not the script's):
+// on the 1st of a month in Bangkok the server clock may still be in the previous month
 function recentMonths_(n, tz) {
-  var out = [], d = new Date();
+  var now = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var y = Number(now.slice(0, 4)), m = Number(now.slice(5, 7)), out = [];
   for (var i = 0; i < n; i++) {
-    out.push(Utilities.formatDate(new Date(d.getFullYear(), d.getMonth() - i, 15), tz, 'yyyy-MM-dd').slice(0, 7));
+    out.push(y + '-' + (m < 10 ? '0' : '') + m);
+    if (--m < 1) { m = 12; y--; }
   }
   return out;
 }
@@ -4598,7 +4627,7 @@ function accEvidence_(v) {
 function accEntryObj_(r, tz) {
   return {
     id: String(r.id), date: day_(r.date, tz), kind: codeOf_(ACC_KINDS, r.kind, 'expense'), category: String(r.category || ''),
-    description: String(r.description || ''), party: String(r.party || ''), partyTaxId: plainText_(r.partyTaxId), partyAddress: String(r.partyAddress || ''),
+    description: String(r.description || ''), party: String(r.party || ''), partyTaxId: taxId_(r.partyTaxId), partyAddress: String(r.partyAddress || ''),
     docNo: plainText_(r.docNo), amount: money_(r.amount), wht: money_(r.wht), whtCertNo: String(r.whtCertNo || ''), method: String(r.method || ''),
     evidence: accEvidence_(r.evidence), note: String(r.note || ''), status: codeOf_(ACC_STATUSES, r.status, 'active'), voidReason: String(r.voidReason || ''),
     createdAt: iso_(r.createdAt), createdBy: String(r.createdBy || ''), updatedAt: iso_(r.updatedAt), updatedBy: String(r.updatedBy || '')
@@ -4891,7 +4920,7 @@ function accReceipts_(req) {
     return p.receiptNo && modeCode_(p.mode) === mode && day_(p.paidAt, tz).slice(0, 4) === year;
   }).map(function (p) {
     var o = payObj_(p, tz, true);
-    return { no: o.receiptNo, date: o.paidDay, jobNo: o.jobNo, name: String(p.billName || p.name || ''), taxId: plainText_(p.billTaxId),
+    return { no: o.receiptNo, date: o.paidDay, jobNo: o.jobNo, name: String(p.billName || p.name || ''), taxId: taxId_(p.billTaxId),
              amount: o.amount, method: o.method, status: o.status, refundAmount: o.refundAmount, refundDay: o.refundDay, receiptUrl: o.receiptUrl };
   }).sort(function (a, b) { return a.no < b.no ? -1 : a.no > b.no ? 1 : 0; });
   var series = {};
@@ -5207,6 +5236,299 @@ function createLetterhead() {
 }
 
 /* ======================================================================
+   Error codes + problem reports (owner 2026-11-30)
+   An unexpected server error gets a reference code (E-yyMMdd-XXXX) that the pop-up shows; the details go to
+   "ErrorLog" (no request data — only the action, the message and the stack). Anyone can send a problem report
+   (text, optional e-mail, optional screenshot, the page and browser details, recent reference codes) →
+   "Reports" sheet + screenshot in a private Drive folder + e-mail to the shop. Admin reads both on the website.
+   ====================================================================== */
+
+var ERROR_COLS = [['at', 'เวลา'], ['ref', 'รหัสอ้างอิง'], ['action', 'คำสั่ง'], ['message', 'ข้อความ'], ['stack', 'รายละเอียด (stack)']];
+var REPORT_COLS = [
+  ['id', 'เลขที่รายงาน'],
+  ['at', 'แจ้งเมื่อ'],
+  ['status', 'สถานะ'],                 // ใหม่ / กำลังแก้ / แก้แล้ว
+  ['email', 'อีเมลผู้แจ้ง'],
+  ['name', 'ชื่อผู้แจ้ง'],
+  ['page', 'หน้า'],
+  ['ref', 'รหัสอ้างอิง'],
+  ['text', 'รายละเอียดปัญหา'],
+  ['tech', 'ข้อมูลอุปกรณ์'],
+  ['shot', 'ภาพหน้าจอ (ห้ามแก้)'],      // <Drive file id>|<name>
+  ['note', 'บันทึก (แอดมิน)'],
+  ['updatedAt', 'แก้ไขล่าสุด'],
+  ['updatedBy', 'แก้ไขโดย'],
+  ['batch', 'รอบแก้ไข']                // B-<yyyy-MM-dd>, set when exported for the developer
+];
+var REPORT_STATUSES = [{ code: 'new', th: 'ใหม่' }, { code: 'working', th: 'กำลังแก้' }, { code: 'sent', th: 'ส่งผู้พัฒนาแล้ว' }, { code: 'done', th: 'แก้แล้ว' }];
+var REF_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+function refCode_(prefix) {
+  var hex = Utilities.getUuid().replace(/-/g, ''), out = '';
+  for (var i = 0; i < 4; i++) out += REF_CHARS.charAt(parseInt(hex.substr(i * 2, 2), 16) % REF_CHARS.length);
+  var d = Utilities.formatDate(new Date(), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd').replace(/-/g, '').slice(2);
+  return prefix + '-' + d + '-' + out;
+}
+// Called from doPost for errors that were not expected (no err.code)
+function logError_(action, err) {
+  var ref = 'E-000000-0000';
+  try {
+    ref = refCode_('E');
+    appendRow_(table_(SHEETS.errors, ERROR_COLS), { at: new Date(), ref: ref, action: text_(action, 60),
+      message: text_(err && err.message || err, 500), stack: String(err && err.stack || '').slice(0, 2000) });
+  } catch (e) { console.error('logError_: ' + e); }
+  return ref;
+}
+
+function reportsFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('REPORTS_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* deleted: make a new one */ } }
+  var f = DriveApp.createFolder('TransCOM – รายงานปัญหา (ส่วนตัว)');
+  props.setProperty('REPORTS_FOLDER_ID', f.getId());
+  return f;
+}
+
+// Public: a problem report. Signed-in people are recognised; guests may leave an e-mail.
+function reportProblem_(req) {
+  if (req.hp) fail_('rejected');
+  var r = req.report || {};
+  var who = '', name = '';
+  if (req.token) { try { who = auth_(req.token); } catch (e) { who = ''; } }
+  if (who) { var u = find_(table_(SHEETS.users, USER_COLS), 'email', who); name = u ? String(u.name || '') : ''; }
+  var email = who || (r.email ? email_(r.email) : '');
+  var text = String(r.text == null ? '' : r.text).replace(/\r/g, '').trim().slice(0, 3000);
+  if (text.length < 10) fail_('report_text');
+  var cache = CacheService.getScriptCache();
+  var key = 'rep:' + (email || 'guest'), n = parseInt(cache.get(key) || '0', 10), all = parseInt(cache.get('rep:all') || '0', 10);
+  if (n >= (email ? 5 : 20) || all >= 60) fail_('rate_limited');
+  cache.put(key, String(n + 1), 3600); cache.put('rep:all', String(all + 1), 3600);
+  var shot = '';
+  if (req.shot && req.shot.data) {
+    var nm = safeFileName_(req.shot.name || 'screenshot.png');
+    var ext = ((nm.match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+    if (['png', 'jpg', 'jpeg', 'webp'].indexOf(ext) === -1) fail_('bad_file');
+    var bytes;
+    try { bytes = Utilities.base64Decode(String(req.shot.data)); } catch (e) { fail_('bad_file'); }
+    if (!bytes.length) fail_('bad_file');
+    if (bytes.length > 5 * 1048576) fail_('too_large');
+    var mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    var f = reportsFolder_().createFile(Utilities.newBlob(bytes, mime, nm));
+    shot = f.getId() + '|' + nm.replace(/\|/g, '_');
+  }
+  var id = refCode_('R');
+  var row = { id: id, at: new Date(), status: labelOf_(REPORT_STATUSES, 'new'), email: email, name: text_(name, 120),
+              page: text_(r.page, 120), ref: text_(r.ref, 200), text: text, tech: String(r.tech == null ? '' : r.tech).slice(0, 3000), shot: shot };
+  withLock_(function () { appendRow_(table_(SHEETS.reports, REPORT_COLS), row); });
+  try {
+    MailApp.sendEmail({ to: providerEmail_(), name: CONFIG.serviceName, replyTo: email || undefined,
+      subject: 'รายงานปัญหา ' + id + (row.ref ? ' (' + row.ref + ')' : ''),
+      htmlBody: mailLayout_({ th: true, title: 'มีผู้แจ้งปัญหาการใช้งาน', intro: [
+        'เลขที่ ' + id + ' · ' + esc_(email || 'ไม่ระบุอีเมล') + (row.page ? ' · หน้า ' + esc_(row.page) : ''),
+        row.ref ? 'รหัสอ้างอิง: ' + esc_(row.ref) : '',
+        esc_(text).replace(/\n/g, '<br>')].filter(String),
+        button: { label: 'เปิดหน้ารายงานปัญหา', url: CONFIG.siteUrl + '/#account' } }) });
+  } catch (e) { console.error('report mail: ' + e); }
+  return { ok: true, id: id };
+}
+
+function reportObj_(r, tz) {
+  var shot = String(r.shot || ''), i = shot.indexOf('|');
+  return { id: String(r.id), at: iso_(r.at), day: day_(r.at, tz), status: codeOf_(REPORT_STATUSES, r.status, 'new'),
+           email: String(r.email || ''), name: String(r.name || ''), page: String(r.page || ''), ref: String(r.ref || ''),
+           text: String(r.text || ''), tech: String(r.tech || ''), shot: shot ? { id: shot.slice(0, i), name: shot.slice(i + 1) } : null,
+           note: String(r.note || ''), updatedAt: iso_(r.updatedAt), updatedBy: String(r.updatedBy || ''), batch: String(r.batch || '') };
+}
+function adminReports_(req) {
+  need_(req, ['admin']);
+  var tz = ss_().getSpreadsheetTimeZone();
+  var reports = rowsIfSheet_(SHEETS.reports, REPORT_COLS).filter(function (r) { return r.id; }).map(function (r) { return reportObj_(r, tz); }).reverse();
+  var errors = rowsIfSheet_(SHEETS.errors, ERROR_COLS).filter(function (r) { return r.ref; }).slice(-200).reverse().map(function (r) {
+    return { at: iso_(r.at), day: day_(r.at, tz), ref: String(r.ref), action: String(r.action || ''), message: String(r.message || ''), stack: String(r.stack || '') };
+  });
+  var batches = {};
+  reports.forEach(function (r) {
+    if (!r.batch) return;
+    var b = batches[r.batch] || (batches[r.batch] = { batch: r.batch, count: 0, open: 0 });
+    b.count++; if (r.status !== 'done') b.open++;
+  });
+  return { ok: true, reports: reports.slice(0, 300), errors: errors,
+           batches: Object.keys(batches).sort().reverse().map(function (k) { return batches[k]; }).slice(0, 24),
+           lastExport: PropertiesService.getScriptProperties().getProperty('REPORT_LAST_EXPORT') || '',
+           counts: { new: reports.filter(function (r) { return r.status === 'new'; }).length,
+                     open: reports.filter(function (r) { return r.status === 'new' || r.status === 'working'; }).length, total: reports.length } };
+}
+function adminReportUpdate_(req) {
+  var me = need_(req, ['admin']);
+  var status = String(req.status || '');
+  if (status && !REPORT_STATUSES.some(function (s) { return s.code === status; })) fail_('invalid_choice');
+  withLock_(function () {
+    var t = table_(SHEETS.reports, REPORT_COLS), r = find_(t, 'id', String(req.id || ''));
+    if (!r) fail_('not_found');
+    var ch = { updatedAt: new Date(), updatedBy: me.email };
+    if (status) ch.status = labelOf_(REPORT_STATUSES, status);
+    if (req.note !== undefined) ch.note = text_(req.note, 1000);
+    updateRow_(t, r, ch);
+  });
+  return adminReports_(req);
+}
+function adminReportFile_(req) {
+  need_(req, ['admin']);
+  var r = find_(table_(SHEETS.reports, REPORT_COLS), 'id', String(req.id || ''));
+  var o = r ? reportObj_(r, ss_().getSpreadsheetTimeZone()) : null;
+  if (!o || !o.shot) fail_('not_found');
+  var file = DriveApp.getFileById(o.shot.id);
+  return { ok: true, name: o.shot.name, mime: file.getMimeType(), data: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+
+/* ---------- fix rounds: export for the developer → fix → mark the round fixed (owner 2026-12-01) ----------
+   Export takes every open report (ใหม่ / กำลังแก้), gives them a round code (B-<yyyy-MM-dd>), marks them "ส่งผู้พัฒนาแล้ว"
+   and returns one zip: bugs.md (no e-mails, names or phone numbers; matching ErrorLog details; system errors since the
+   last export, grouped) + the screenshots. When the update is live, the admin marks the whole round fixed (optionally
+   e-mailing the people who left an address). Monthly summary e-mail: reportsDigest (trigger, 1st of the month). */
+
+function scrub_(s) {
+  return String(s || '')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[อีเมล]')
+    .replace(/(^|[^\d])0\d[\d\s-]{7,11}\d(?!\d)/g, '$1[เบอร์โทร]')
+    .replace(/\b\d{13}\b/g, '[เลข 13 หลัก]');
+}
+function refsIn_(s) { return String(s || '').match(/\b[ECJS]-\d{6}-[2-9A-HJKMNP-Z]{4}\b/g) || []; }
+function errorGroups_(errs) {
+  var map = {};
+  errs.forEach(function (e) {
+    var k = e.action + '|' + e.message;
+    if (!map[k]) map[k] = { action: e.action, message: e.message, count: 0, first: e.at, last: e.at, refs: [], stack: e.stack };
+    var g = map[k]; g.count++; if (e.at < g.first) g.first = e.at; if (e.at > g.last) g.last = e.at;
+    if (g.refs.length < 5) g.refs.push(e.ref);
+  });
+  return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return b.count - a.count; });
+}
+
+function adminReportExport_(req) {
+  var me = need_(req, ['admin']);
+  var tz = ss_().getSpreadsheetTimeZone(), today = today_();
+  var props = PropertiesService.getScriptProperties();
+  var since = props.getProperty('REPORT_LAST_EXPORT') || '';
+  var batch = 'B-' + today, picked = [];
+  withLock_(function () {
+    var t = table_(SHEETS.reports, REPORT_COLS);
+    // a second export on the same day joins that day's round
+    t.rows.forEach(function (r) {
+      if (!r.id) return;
+      var st = codeOf_(REPORT_STATUSES, r.status, 'new');
+      if (st !== 'new' && st !== 'working') return;
+      updateRow_(t, r, { status: labelOf_(REPORT_STATUSES, 'sent'), batch: batch, updatedAt: new Date(), updatedBy: me.email });
+      picked.push(reportObj_(r, tz));
+    });
+  });
+  var errs = rowsIfSheet_(SHEETS.errors, ERROR_COLS).filter(function (r) { return r.ref; }).map(function (r) {
+    return { at: iso_(r.at), ref: String(r.ref), action: String(r.action || ''), message: String(r.message || ''), stack: String(r.stack || '') };
+  });
+  var byRef = {};
+  errs.forEach(function (e) { byRef[e.ref] = e; });
+  var newErrs = errs.filter(function (e) { return !since || e.at > since; });
+  var L = [];
+  L.push('# TransCOM — รายงานปัญหา รอบ ' + batch);
+  L.push('');
+  L.push('- ส่งออกเมื่อ: ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd') + ' โดยผู้ดูแลระบบ');
+  L.push('- รายงานจากผู้ใช้: ' + picked.length + ' เรื่อง · ข้อผิดพลาดของระบบ' + (since ? 'ตั้งแต่ส่งออกครั้งก่อน (' + since.slice(0, 10) + ')' : 'ทั้งหมด') + ': ' + newErrs.length + ' ครั้ง');
+  L.push('- ตัดอีเมล ชื่อ เบอร์โทร และเลข 13 หลักออกแล้ว');
+  L.push('');
+  L.push('## รายงานจากผู้ใช้');
+  if (!picked.length) L.push('', '_ไม่มี_');
+  picked.forEach(function (r, i) {
+    L.push('', '### ' + (i + 1) + '. ' + r.id + ' (' + r.day + ', หน้า ' + (r.page || '-') + ')');
+    L.push('', '> ' + scrub_(r.text).replace(/\n/g, '\n> '));
+    var refs = refsIn_(r.ref + ' ' + r.tech).filter(function (x, j, a) { return a.indexOf(x) === j; });
+    if (refs.length) {
+      L.push('', '**รหัสอ้างอิง:** ' + refs.join(', '));
+      refs.forEach(function (ref) {
+        var e = byRef[ref];
+        if (e) L.push('', '- `' + ref + '` ' + e.action + ': ' + e.message, '', '```', scrub_(e.stack).slice(0, 1500), '```');
+      });
+    }
+    if (r.tech) L.push('', '<details><summary>ข้อมูลอุปกรณ์</summary>', '', '```', scrub_(r.tech), '```', '', '</details>');
+    if (r.shot) L.push('', 'ภาพหน้าจอ: `screenshots/' + r.id + '-' + r.shot.name + '`');
+    if (r.note) L.push('', 'บันทึกแอดมิน: ' + scrub_(r.note));
+  });
+  L.push('', '## ข้อผิดพลาดของระบบ (จัดกลุ่ม)');
+  var groups = errorGroups_(newErrs);
+  if (!groups.length) L.push('', '_ไม่มี_');
+  groups.forEach(function (g) {
+    L.push('', '- **' + g.count + ' ครั้ง** · ' + g.action + ': ' + g.message + ' (' + g.first.slice(0, 10) + ' – ' + g.last.slice(0, 10) + ') · ' + g.refs.join(', '));
+    if (g.stack) L.push('', '```', scrub_(g.stack).slice(0, 1500), '```');
+  });
+  var blobs = [Utilities.newBlob(L.join('\n') + '\n', 'text/markdown', 'bugs-' + batch + '.md')];
+  picked.forEach(function (r) {
+    if (!r.shot) return;
+    try { blobs.push(DriveApp.getFileById(r.shot.id).getBlob().setName('screenshots/' + r.id + '-' + r.shot.name)); } catch (e) { /* file removed */ }
+  });
+  var zip = Utilities.zip(blobs, 'transcom-bugs-' + batch + '.zip');
+  props.setProperty('REPORT_LAST_EXPORT', new Date().toISOString());
+  var out = adminReports_(req);
+  out.export = { batch: batch, count: picked.length, errors: newErrs.length, name: 'transcom-bugs-' + batch + '.zip',
+                 data: Utilities.base64Encode(zip.getBytes()) };
+  return out;
+}
+
+// The update is live: close the whole round (and thank the people who left an e-mail)
+function adminReportBatchDone_(req) {
+  var me = need_(req, ['admin']);
+  var batch = String(req.batch || '');
+  if (!/^B-\d{4}-\d{2}-\d{2}$/.test(batch)) fail_('not_found');
+  var note = text_(req.note, 300), mails = [];
+  withLock_(function () {
+    var t = table_(SHEETS.reports, REPORT_COLS), n = 0;
+    t.rows.forEach(function (r) {
+      if (String(r.batch) !== batch || codeOf_(REPORT_STATUSES, r.status, 'new') === 'done') return;
+      n++;
+      var add = 'แก้แล้วในรอบ ' + batch + (note ? ' — ' + note : '');
+      updateRow_(t, r, { status: labelOf_(REPORT_STATUSES, 'done'), note: (String(r.note || '') ? r.note + '\n' : '') + add,
+                         updatedAt: new Date(), updatedBy: me.email });
+      if (req.notify === true && r.email) mails.push({ to: String(r.email), id: String(r.id) });
+    });
+    if (!n) fail_('not_found');
+  });
+  mails.forEach(function (m) {
+    try {
+      MailApp.sendEmail({ to: m.to, name: CONFIG.serviceName, subject: 'ปัญหาที่ท่านแจ้งได้รับการแก้ไขแล้ว (' + m.id + ')',
+        htmlBody: mailLayout_({ th: true, title: 'ขอบคุณที่แจ้งปัญหา', intro: ['ปัญหาที่ท่านแจ้งไว้ (เลขที่ ' + m.id + ') ได้รับการแก้ไขในการปรับปรุงระบบรอบล่าสุดแล้ว',
+          'หากยังพบปัญหาอยู่ แจ้งได้อีกครั้งจากลิงก์ "แจ้งปัญหาการใช้งาน" ท้ายเว็บไซต์'], button: { label: 'เปิดเว็บไซต์', url: CONFIG.siteUrl } }) });
+    } catch (e) { console.error('fixed mail: ' + e); }
+  });
+  var out = adminReports_(req);
+  out.notified = mails.length;
+  return out;
+}
+
+// Monthly summary to the shop (trigger: 1st of each month, morning)
+function reportsDigest() {
+  var tz = ss_().getSpreadsheetTimeZone();
+  var month = recentMonths_(2, tz)[1];
+  var reports = rowsIfSheet_(SHEETS.reports, REPORT_COLS).filter(function (r) { return r.id; }).map(function (r) { return reportObj_(r, tz); });
+  var inMonth = reports.filter(function (r) { return r.day.slice(0, 7) === month; });
+  var open = reports.filter(function (r) { return r.status === 'new' || r.status === 'working'; });
+  var sent = reports.filter(function (r) { return r.status === 'sent'; });
+  var errs = rowsIfSheet_(SHEETS.errors, ERROR_COLS).filter(function (r) { return r.ref && day_(r.at, tz).slice(0, 7) === month; }).map(function (r) {
+    return { at: iso_(r.at), ref: String(r.ref), action: String(r.action || ''), message: String(r.message || '') };
+  });
+  if (!inMonth.length && !open.length && !sent.length && !errs.length) return 'quiet';
+  var top = errorGroups_(errs).slice(0, 5).map(function (g) { return g.count + ' ครั้ง · ' + esc_(g.action + ': ' + g.message); });
+  var intro = [
+    'เดือน ' + month + ': รายงานจากผู้ใช้ <b>' + inMonth.length + '</b> เรื่อง · ข้อผิดพลาดของระบบ <b>' + errs.length + '</b> ครั้ง',
+    'ยังไม่ได้ส่งแก้: <b>' + open.length + '</b> เรื่อง' + (sent.length ? ' · ส่งผู้พัฒนาแล้ว รอแก้: ' + sent.length + ' เรื่อง' : ''),
+    top.length ? 'ข้อผิดพลาดที่เกิดบ่อย:<br>' + top.join('<br>') : '',
+    open.length ? 'พร้อมเมื่อไร กด "ส่งออกให้ผู้พัฒนา" ในหน้ารายงานปัญหา แล้วส่งไฟล์ให้ผู้พัฒนา' : ''
+  ].filter(String);
+  try {
+    MailApp.sendEmail({ to: providerEmail_(), name: CONFIG.serviceName, subject: 'สรุปรายงานปัญหาประจำเดือน ' + month,
+      htmlBody: mailLayout_({ th: true, title: 'สรุปรายงานปัญหาประจำเดือน', intro: intro, button: { label: 'เปิดหน้ารายงานปัญหา', url: CONFIG.siteUrl + '/#account' } }) });
+  } catch (e) { console.error('digest mail: ' + e); }
+  return 'sent';
+}
+
+/* ======================================================================
    Setup
    ====================================================================== */
 
@@ -5237,6 +5559,11 @@ function setup() {
     .forEach(function (d) { addMissingColumns_(ensureSheet_(d[0], d[1]), d[1]); });
   // Phase 8: accounting
   accSetup_();
+  // error log + problem reports (owner 2026-11-30)
+  [[SHEETS.errors, ERROR_COLS], [SHEETS.reports, REPORT_COLS]].forEach(function (d) { addMissingColumns_(ensureSheet_(d[0], d[1]), d[1]); });
+  var rpSheet = ss_().getSheetByName(SHEETS.reports), rpCol = colIndex_(rpSheet, 'สถานะ');
+  if (rpCol) rpSheet.getRange(2, rpCol, Math.max(rpSheet.getMaxRows() - 1, 1), 1).setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(REPORT_STATUSES.map(function (x) { return x.th; }), true).build());
   var trSheet = ss_().getSheetByName(SHEETS.translators), trCol = colIndex_(trSheet, 'สถานะ');
   if (trCol) trSheet.getRange(2, trCol, Math.max(trSheet.getMaxRows() - 1, 1), 1).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList(TRANSLATOR_STATUSES.map(function (x) { return x.th; }), true).build());

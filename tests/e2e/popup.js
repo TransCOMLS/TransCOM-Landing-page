@@ -63,6 +63,7 @@ let delay = 0;
   await p.screenshot({ path: out + '/busy-fail.png' });
   ok(await p.$eval('#busy-beam', x => x.hidden), 'Beam panel hidden on the ✗ pop-up');
   await p.click('#busy-ok');
+  await p.waitForTimeout(300);   // pop-ups fade out (0.2 s) since 2026-11-30
   ok(!(await p.isVisible('#busy-dialog')), 'OK closes it');
   // paid → tick
   g.beam.pay(lid, 'QR_PROMPT_PAY');

@@ -73,7 +73,7 @@
     var k = "dash.err." + code, v = t(k);
     if (v !== k) return v;
     k = "acct.err." + code; v = t(k);
-    return v !== k ? v : t("acct.err.server");
+    return (v !== k ? v : t("acct.err.server")) + App.refNote(err);
   }
   function status(box, kind, text) { App.showStatus(box, kind, text); }
 
@@ -95,6 +95,9 @@
     var popup = false;
     var slow = setTimeout(function () {
       if (seq !== state.seq || App.busy.isOpen()) return;
+      // owner 2026-11-30: the dashboard also loads in the background on other pages — no pop-up there
+      var acct = document.getElementById("account");
+      if (!acct || acct.hidden) return;
       popup = true;
       App.busy.open({ title: t("busy.loadingTitle"), text: t("busy.loadingText"), guard: false });
     }, SLOW_MS);
@@ -107,7 +110,7 @@
       draw(res);
     }, function (err) {
       clearTimeout(slow);
-      if (popup) App.busy.fail({ title: t("busy.errorTitle"), text: errText(err) });
+      if (popup) App.busy.fail({ title: t("busy.errorTitle"), text: errText(err), err: err });
       if (seq !== state.seq) return;
       var l = $(".dash-loading", box);
       if (l) l.remove();
@@ -185,7 +188,8 @@
       { view: "a-overview", key: "dash.overview" },
       { group: "dash.g.work", items: [{ view: "a-jobs", arg: "all", key: "dash.allJobs" }, { view: "s-jobs", key: "dash.myJobs" }] },
       { group: "dash.g.admin", items: [{ view: "a-users", key: "dash.users" }, { view: "a-discounts", key: "dash.discounts" },
-                                       { view: "a-coupons", key: "dash.coupons" }, { view: "a-posts", arg: "news", key: "dash.posts" }] },
+                                       { view: "a-coupons", key: "dash.coupons" }, { view: "a-posts", arg: "news", key: "dash.posts" },
+                                       { view: "a-reports", key: "report.admin" }] },
       { group: "dash.g.money", items: [{ view: "a-payments", key: "dash.payments" }, { view: "a-rewards", key: "dash.rewards" }] },
       { group: "tr.g.admin", items: [{ view: "a-translators", key: "tr.a.translators" }, { view: "a-payouts", key: "tr.a.payouts" }] },
       { group: "acc.g.books", items: ACC_ITEMS },
@@ -1865,6 +1869,7 @@
       stat(grid, o.ready, "dash.stat.ready", "ok", function () { show("a-jobs", "ready"); });
       stat(grid, o.cancelRequests, "dash.stat.cancel", "warn", function () { show("a-jobs", "cancel"); });
       stat(grid, o.unassigned, "dash.stat.unassigned", "", function () { show("a-jobs", "unassigned"); });
+      if (o.reportsNew) stat(grid, o.reportsNew, "report.statNew", "warn", function () { show("a-reports"); });
       box.appendChild(grid);
       if (o.money) {
         var mc = card(box, "dash.moneyMonth");
@@ -2610,6 +2615,139 @@
         ul.appendChild(li);
       });
       lc.appendChild(ul);
+    });
+  };
+
+  /* ---------- problem reports + system error log (owner 2026-11-30) ---------- */
+  var REPORT_STATUS = ["new", "working", "sent", "done"];
+  var exportedMsg = "";   // shown once on the redrawn page after an export
+  function saveBase64(data, name, mime) {
+    var bin = atob(data), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([bytes], { type: mime || "application/octet-stream" }));
+    var a = el("a"); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+  // Fix rounds (owner 2026-12-01): export every open report as one zip for the developer, then close the round once fixed
+  function roundsCard(box, res) {
+    var c = card(box, "report.roundsTitle");
+    c.appendChild(el("p", "note", t("report.roundsNote")));
+    c.appendChild(el("p", null, t("report.openNow", { n: res.counts.open }) + (res.lastExport ? " · " + t("report.lastExport", { date: day(res.lastExport) }) : "")));
+    var st = el("div", "form-status"); st.hidden = true;
+    var go = button(t("report.export", { n: res.counts.open }), "btn btn-primary", function () {
+      if (!window.confirm(t("report.exportConfirm", { n: res.counts.open }))) return;
+      busy(go, true);
+      api("adminReportExport", {}).then(function (r2) {
+        saveBase64(r2.export.data, r2.export.name, "application/zip");
+        exportedMsg = t("report.exported", { batch: r2.export.batch, n: r2.export.count, e: r2.export.errors, file: r2.export.name });
+        show("a-reports");
+      }, function (err) { status(st, "error", errText(err)); busy(go, false); });
+    });
+    var row = el("div", "actions"); row.appendChild(go); c.appendChild(row);
+    var done = el("div", "form-status report-export-done"); done.hidden = true; c.appendChild(done);
+    if (exportedMsg) { status(done, "success", exportedMsg); exportedMsg = ""; }
+    c.appendChild(st);
+    var waiting = (res.batches || []).filter(function (b) { return b.open > 0; });
+    waiting.forEach(function (b) {
+      var sub = el("div", "dash-subcard");
+      sub.appendChild(el("p", "job-no", t("report.round", { batch: b.batch, n: b.count })));
+      var note = input("text", "", { maxlength: "300", placeholder: t("report.roundNotePh"), "aria-label": t("report.roundNotePh") });
+      sub.appendChild(note);
+      var notify = checkbox("report.notify", true);
+      var cbs = el("div", "dash-checks"); cbs.appendChild(notify); sub.appendChild(cbs);
+      var s3 = el("div", "form-status"); s3.hidden = true;
+      var fix = button(t("report.roundDone"), "btn btn-outline btn-sm", function () {
+        if (!window.confirm(t("report.roundDoneConfirm", { batch: b.batch, n: b.open }))) return;
+        busy(fix, true);
+        api("adminReportBatchDone", { batch: b.batch, note: note.value.trim(), notify: notify.input.checked }).then(function () { show("a-reports"); },
+          function (err) { status(s3, "error", errText(err)); busy(fix, false); });
+      });
+      var r = el("div", "actions"); r.appendChild(fix); sub.appendChild(r); sub.appendChild(s3);
+      c.appendChild(sub);
+    });
+    var closed = (res.batches || []).filter(function (b) { return b.open === 0; }).slice(0, 6);
+    if (closed.length) c.appendChild(el("p", "hint", t("report.roundsClosed", { list: closed.map(function (b) { return b.batch + " (" + b.count + ")"; }).join(", ") })));
+  }
+  VIEWS["a-reports"] = function (box, tab) {
+    tab = tab === "errors" ? "errors" : "reports";
+    heading(box, "report.admin", button(t("acct.refresh"), "btn-link", function () { draw(); }));
+    load(box, "adminReports", {}, function (res) {
+      var tabs = el("div", "dash-tabs");
+      [["reports", t("report.tabReports", { n: res.counts.new })], ["errors", t("report.tabErrors", { n: res.errors.length })]].forEach(function (x) {
+        var b = button(x[1], "dash-tab", function () { show("a-reports", x[0]); });
+        if (tab === x[0]) b.setAttribute("aria-selected", "true");
+        tabs.appendChild(b);
+      });
+      box.appendChild(tabs);
+      var errByRef = {};
+      res.errors.forEach(function (e) { errByRef[e.ref] = e; });
+      if (tab === "errors") {
+        var ec = card(box);
+        ec.appendChild(el("p", "note", t("report.errorsNote")));
+        if (!res.errors.length) { empty(ec, "report.noErrors"); return; }
+        var ul = el("ul", "pay-list");
+        res.errors.forEach(function (e) {
+          var li = el("li", "pay-item");
+          var top = el("div", "pay-item-top");
+          top.appendChild(el("span", "job-no", e.ref));
+          top.appendChild(el("span", "muted", day(e.day) + " " + new Date(e.at).toLocaleTimeString(App.getLang() === "en" ? "en-GB" : "th-TH", { hour: "2-digit", minute: "2-digit" })));
+          li.appendChild(top);
+          li.appendChild(el("p", "job-meta", (e.action || "-") + " · " + e.message));
+          if (e.stack) { var d = el("details", "tr-more"); d.appendChild(el("summary", null, t("report.stack"))); d.appendChild(el("pre", "dash-log", e.stack)); li.appendChild(d); }
+          ul.appendChild(li);
+        });
+        ec.appendChild(ul);
+        return;
+      }
+      roundsCard(box, res);
+      var c = card(box);
+      if (!res.reports.length) { empty(c, "report.noReports"); return; }
+      var list = el("ul", "pay-list");
+      res.reports.forEach(function (r) {
+        var li = el("li", "pay-item");
+        var top = el("div", "pay-item-top");
+        top.appendChild(el("span", "job-no", r.id));
+        top.appendChild(el("span", "flag " + (r.status === "new" ? "flag-warn" : r.status === "done" ? "flag-ok" : ""), t("report.st." + r.status) + (r.batch ? " · " + r.batch : "")));
+        li.appendChild(top);
+        li.appendChild(el("p", "job-meta", [day(r.day), r.name || r.email || t("report.anon"), r.page].filter(Boolean).join(" · ")));
+        li.appendChild(el("p", "acc-desc report-text", r.text));
+        if (r.ref) {
+          var match = r.ref.split(/[\s,]+/).map(function (x) { return errByRef[x]; }).filter(Boolean)[0];
+          li.appendChild(el("p", "flag flag-bad", t("err.refLabel", { ref: r.ref }) + (match ? " — " + match.action + ": " + match.message : "")));
+        }
+        if (r.tech) { var d = el("details", "tr-more"); d.appendChild(el("summary", null, t("report.techTitle"))); d.appendChild(el("pre", "dash-log", r.tech)); li.appendChild(d); }
+        var acts = el("div", "acct-links");
+        if (r.shot) {
+          var sb = button(t("report.viewShot"), "btn btn-outline btn-sm", function () {
+            busy(sb, true);
+            api("adminReportFile", { id: r.id }).then(function (f) {
+              var bin = atob(f.data), bytes = new Uint8Array(bin.length);
+              for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              var url = URL.createObjectURL(new Blob([bytes], { type: f.mime || "image/png" }));
+              var a = el("a"); a.href = url; a.download = f.name || "screenshot.png";
+              document.body.appendChild(a); a.click(); a.remove();
+              setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+            }, function (err) { alertBox(sb, errText(err)); }).then(function () { busy(sb, false); });
+          });
+          acts.appendChild(sb);
+        }
+        if (r.email) { var m = el("a", "btn-link", t("report.reply")); m.href = "mailto:" + r.email + "?subject=" + encodeURIComponent(r.id); m.target = "_blank"; m.rel = "noopener"; acts.appendChild(m); }
+        li.appendChild(acts);
+        var sel = el("select"); sel.setAttribute("aria-label", t("dash.status"));
+        REPORT_STATUS.forEach(function (k) { var o = el("option", null, t("report.st." + k)); o.value = k; if (k === r.status) o.selected = true; sel.appendChild(o); });
+        var note = input("text", r.note, { maxlength: "1000", placeholder: t("report.notePh"), "aria-label": t("report.notePh") });
+        var saved = el("span", "dash-saved");
+        var sv = button(t("acct.save"), "btn btn-outline btn-sm", function () {
+          busy(sv, true);
+          api("adminReportUpdate", { id: r.id, status: sel.value, note: note.value.trim() })
+            .then(function () { saved.textContent = t("acct.saved"); }, function (err) { alertBox(sv, errText(err)); }).then(function () { busy(sv, false); });
+        });
+        var ctl = el("div", "dash-user-ctl report-ctl"); ctl.appendChild(sel); ctl.appendChild(note); ctl.appendChild(sv); ctl.appendChild(saved);
+        li.appendChild(ctl);
+        list.appendChild(li);
+      });
+      c.appendChild(list);
     });
   };
 

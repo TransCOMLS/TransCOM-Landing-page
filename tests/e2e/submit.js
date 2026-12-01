@@ -66,6 +66,7 @@ let failNextUpload = 0, calls = [];
   await p.click('#job-form button[type=submit]');
   await p.waitForSelector('#form-status.error', { timeout: 15000 });
   ok(/กำลังส่งงานแปล/.test(busySeen) && /อย่าปิด/.test(busySeen) && /อาจใช้เวลาสักครู่/.test(busySeen), 'pop-up with spinner while uploading, tells the customer to wait');
+  await p.waitForTimeout(300);   // pop-ups fade out (0.2 s) since 2026-11-30
   ok(!(await p.evaluate(() => document.querySelector('#busy-dialog').open)), 'pop-up closes when the connection drops');
   ok((await p.textContent('#form-status')).includes('ส่งต่อจากไฟล์ที่ค้าง'), 'dropped connection: clear message, form kept');
   ok(await p.inputValue('#f-name') === 'นิดา ใจดี' && await p.isEnabled('#job-form button[type=submit]'), 'form data still there, button usable again');

@@ -586,8 +586,7 @@
     $all("[id]", body).forEach(function (el) { el.removeAttribute("id"); });
     lastOpener = opener || null;
     lastPage = page;
-    document.documentElement.classList.add("modal-open");
-    if (!dlg.open) dlg.showModal();
+    openDialog(dlg);
     body.scrollTop = 0;
     var close = $(".modal-close", dlg);
     if (close) close.focus();
@@ -597,10 +596,10 @@
     var dlg = $("#policy-dialog");
     if (!dlg) return;
     $all("[data-close-modal]", dlg).forEach(function (b) {
-      b.addEventListener("click", function () { dlg.close(); });
+      b.addEventListener("click", function () { closeDialog(dlg); });
     });
-    // Click on the dimmed background closes it
-    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    // Escape / click on the dimmed background close it (with the fade)
+    softClose(dlg);
     dlg.addEventListener("close", function () {
       document.documentElement.classList.remove("modal-open");
       if (lastOpener && document.contains(lastOpener)) lastOpener.focus({ preventScroll: true });
@@ -1273,6 +1272,7 @@
   /* ---------- start ---------- */
   function init() {
     initBusy();
+    initDbdBadge();
     var saved = storageGet(LANG_KEY);
     renderContactLinks();
     // English is normally loaded already (index.html); if that load failed, show Thai and fetch it again
@@ -1298,6 +1298,88 @@
     if (document.readyState === "complete") later(); else window.addEventListener("load", later);
   }
 
+  /* ---------- Pop-ups close with a short fade (owner 2026-11-30: no abrupt cut) ----------
+     closeDialog(dlg, after): plays .is-closing (fade + slight drop, 0.2 s), then closes the <dialog>.
+     Opening the same pop-up again while it fades cancels the close. Reduced motion: instant. */
+  var DIALOG_OUT_MS = 200;
+  function reducedMotion() { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } }
+  function closeDialog(dlg, after) {
+    if (!dlg) return;
+    clearTimeout(dlg._closeTimer);
+    var finish = function () {
+      dlg.classList.remove("is-closing");
+      if (dlg.open) { if (typeof dlg.close === "function") dlg.close(); else dlg.removeAttribute("open"); }
+      if (after) after();
+    };
+    if (!dlg.open || reducedMotion()) { finish(); return; }
+    dlg.classList.add("is-closing");
+    dlg._closeTimer = setTimeout(finish, DIALOG_OUT_MS);
+  }
+  function openDialog(dlg) {
+    if (!dlg) return;
+    clearTimeout(dlg._closeTimer);
+    dlg.classList.remove("is-closing");
+    document.documentElement.classList.add("modal-open");
+    if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); }
+  }
+  // Escape and the dimmed background close it with the same fade
+  function softClose(dlg, guard) {
+    dlg.addEventListener("cancel", function (e) { e.preventDefault(); if (!guard || guard()) closeDialog(dlg); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg && (!guard || guard())) closeDialog(dlg); });
+  }
+
+  /* ---------- Reference codes + recent errors (owner 2026-11-30) ----------
+     Server errors carry E-… (ErrorLog). A dropped connection gets C-…, a script error on the page J-… —
+     kept on this device only, and sent with a problem report so the shop can find what happened. */
+  var REF_CHARS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ", recentErrors = [];
+  function localRef(prefix) {
+    var d = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; }, out = "";
+    for (var i = 0; i < 4; i++) out += REF_CHARS.charAt(Math.floor(Math.random() * REF_CHARS.length));
+    return prefix + "-" + String(d.getFullYear()).slice(2) + p2(d.getMonth() + 1) + p2(d.getDate()) + "-" + out;
+  }
+  function noteError(err, action) {
+    if (!err) return;
+    if (!err.ref && (err.code === "network" || err.code === "server")) err.ref = localRef(err.code === "network" ? "C" : "S");
+    recentErrors.push({ at: new Date().toISOString(), action: action || "", code: err.code || "", ref: err.ref || "", page: location.hash || "#home",
+                        message: String(err.message || "").slice(0, 200) });
+    if (recentErrors.length > 10) recentErrors.shift();
+  }
+  window.addEventListener("error", function (e) {
+    if (!e || !e.message) return;
+    recentErrors.push({ at: new Date().toISOString(), code: "script", ref: localRef("J"), page: location.hash || "#home",
+                        message: (String(e.message) + " @ " + String(e.filename || "").split("/").pop() + ":" + (e.lineno || "")).slice(0, 200) });
+    if (recentErrors.length > 10) recentErrors.shift();
+  });
+  // Text added after an error message when there is a code to quote
+  function refNote(err) { return err && err.ref ? " " + t("err.refNote", { ref: err.ref }) : ""; }
+  // Problem report form (js/report.js, fetched the first time)
+  function openReport(o) {
+    return loadScript("js/report.js").then(function () { window.App.report.open(o || {}); });
+  }
+
+  /* ---------- DBD trustmark (owner 2026-11-30: not shown on some phones) ----------
+     DBD's own <a><img> stays exactly as sent. If its picture fails to load (DBD's server refused or could not
+     be reached from that phone), the broken picture is hidden by CSS and our own text link to the same DBD
+     page is added next to it, so visitors can still check the registration. */
+  function initDbdBadge() {
+    var box = $(".dbd-badge"), img = box && box.querySelector("img"), a = box && box.querySelector("a");
+    if (!img || !a) return;
+    function broken() {
+      if (box.classList.contains("is-broken")) return;
+      box.classList.add("is-broken");
+      var link = document.createElement("a");
+      link.className = "dbd-fallback";
+      link.href = a.getAttribute("href");
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.setAttribute("data-i18n", "dbd.fallback");
+      link.textContent = t("dbd.fallback");
+      box.appendChild(link);
+    }
+    img.addEventListener("error", broken);
+    if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) broken();
+  }
+
   // Shared with later phases
   /* ---------- "Please wait" pop-up while sending (job form, translation uploads) ----------
      App.busy.open({ title, text }) → step(text, value, max) → done({ title, text }): the spinner turns
@@ -1309,7 +1391,8 @@
   var busyState = { on: false, resolve: null };
   function busyEls() {
     return { dlg: $("#busy-dialog"), title: $("#busy-title"), step: $("#busy-step"), bar: $("#busy-progress"),
-             text: $("#busy-text"), actions: $("#busy-actions"), ok: $("#busy-ok"), beam: $("#busy-beam") };
+             text: $("#busy-text"), actions: $("#busy-actions"), ok: $("#busy-ok"), beam: $("#busy-beam"),
+             ref: $("#busy-ref"), report: $("#busy-report") };
   }
   function busyLeaveGuard(e) { if (busyState.on) { e.preventDefault(); e.returnValue = ""; return ""; } }
   var busy = {
@@ -1324,11 +1407,10 @@
       b.step.textContent = "";
       b.bar.hidden = true;
       b.actions.hidden = true;
+      if (b.ref) b.ref.hidden = true;
+      if (b.report) b.report.hidden = true;
       if (b.beam) b.beam.hidden = !o.beam;   // Beam panel: only on the way to Beam's payment page
-      if (!b.dlg.open) {
-        document.documentElement.classList.add("modal-open");
-        if (typeof b.dlg.showModal === "function") b.dlg.showModal(); else b.dlg.setAttribute("open", "");
-      }
+      openDialog(b.dlg);
       if (o.guard === false) window.removeEventListener("beforeunload", busyLeaveGuard);
       else window.addEventListener("beforeunload", busyLeaveGuard);
     },
@@ -1345,11 +1427,18 @@
       b.dlg.classList.remove("is-done");
       b.dlg.classList.add("is-failed");
       if (b.beam) b.beam.hidden = true;
+      var refText = o.ref || (o.err && o.err.ref) || "";
       b.title.textContent = o.title || "";
-      b.text.textContent = o.text || "";
+      // the code has its own line here: drop it from the message if the caller added it
+      b.text.textContent = refText ? String(o.text || "").replace(" " + t("err.refNote", { ref: refText }), "") : (o.text || "");
       b.step.textContent = "";
       b.bar.hidden = true;
       b.actions.hidden = false;
+      // owner 2026-11-30: a system error shows its reference code and a "report this problem" button
+      var ref = o.ref || (o.err && o.err.ref) || "";
+      busyState.ref = ref;
+      if (b.ref) { b.ref.hidden = !ref; b.ref.textContent = ref ? t("err.refLabel", { ref: ref }) : ""; }
+      if (b.report) b.report.hidden = !ref;
       if (b.ok) setTimeout(function () { b.ok.focus(); }, 50);
       return new Promise(function (resolve) { busyState.resolve = resolve; });
     },
@@ -1383,9 +1472,10 @@
       clearTimeout(busyState.timer);
       busyState.on = false;
       window.removeEventListener("beforeunload", busyLeaveGuard);
-      if (b.dlg && b.dlg.open) { if (typeof b.dlg.close === "function") b.dlg.close(); else b.dlg.removeAttribute("open"); }
-      document.documentElement.classList.remove("modal-open");
       var r = busyState.resolve; busyState.resolve = null;
+      closeDialog(b.dlg, function () {
+        if (!b.dlg.open) document.documentElement.classList.remove("modal-open");
+      });
       if (r) r();
     },
     isOpen: function () { return busyState.on; }
@@ -1395,6 +1485,16 @@
     if (!b.dlg) return;
     b.dlg.addEventListener("cancel", function (e) { e.preventDefault(); if (!busyState.on) busy.close(); });   // Escape
     if (b.ok) b.ok.addEventListener("click", function () { busy.close(); });
+    if (b.report) b.report.addEventListener("click", function () {
+      var ref = busyState.ref;
+      busy.close();
+      setTimeout(function () { openReport({ ref: ref }); }, DIALOG_OUT_MS + 20);
+    });
+    // footer link / any [data-report] button opens the form
+    document.addEventListener("click", function (e) {
+      var el = e.target.closest && e.target.closest("[data-report]");
+      if (el) { e.preventDefault(); openReport({}); }
+    });
   }
 
   window.App = {
@@ -1413,6 +1513,13 @@
     validateJobForm: validateJobForm,
     showStatus: showStatus,
     busy: busy,
+    openDialog: openDialog,
+    noteError: noteError,
+    refNote: refNote,
+    recentErrors: function () { return recentErrors.slice(); },
+    openReport: openReport,
+    closeDialog: closeDialog,
+    softClose: softClose,
     setFieldError: setFieldError,
     storage: { get: storageGet, set: storageSet, remove: storageRemove },
     loadScript: loadScript,

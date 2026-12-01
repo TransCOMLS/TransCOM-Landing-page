@@ -158,7 +158,7 @@ P({ action: 'translatorClaim', token: tA, jobNo: jc });
 ok(P({ action: 'adminJob', token: admin, jobNo: jc }).job.translatorPay.base === 900, 'certified + posted: certification and shipping fees left out (1,250 − 300 − 50)');
 aj1 = P({ action: 'adminUpdateJob', token: admin, jobNo: j1, translatorPay: { base: 1000, adjust: -150, note: 'งานด่วนส่งช้า คืนลูกค้า 15%' } }).job;
 ok(aj1.translatorPay.amount === 550 && aj1.translatorBaseSet, 'manual base + adjustment: 700 − 150 = 550 (policy example)');
-const month = new Date().toISOString().slice(0, 7);
+const month = g.ctx.today_().slice(0, 7);   // the shop's (Bangkok) month, not UTC
 let er = P({ action: 'translatorEarnings', token: tA });
 ok(er.ok && er.months[0].month === month && er.months[0].gross === 550 && er.months[0].wht === 0 && er.months[0].net === 550, 'month under 1,000: no tax withheld');
 ok(er.pending.length >= 1, 'jobs not yet delivered listed as pending');

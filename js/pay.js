@@ -43,7 +43,7 @@
     if (v !== k) return v;
     k = "dash.err." + code; v = t(k);
     if (v !== k) return v;
-    return t(code === "network" ? "acct.err.network" : "acct.err.server");
+    return t(code === "network" ? "acct.err.network" : "acct.err.server") + App.refNote(err);
   }
   function api(action, payload) {
     if (!CFG.appsScriptUrl || !App.api) return Promise.reject({ code: "not_ready" });
@@ -152,7 +152,7 @@
       if (state.wantDoc) { state.wantDoc = false; showQuoteDoc(); return; }
       if (state.note === "cancelled" && d.canPay) App.busy.fail({ title: t("pay.busy.cancelTitle"), text: t("pay.cancelledNote") });
     }, function (err) {
-      if (slow === "open" || confirming) App.busy.fail({ title: t("pay.busy.errorTitle"), text: err.code === "not_found" ? t("pay.err.link") : errText(err) });
+      if (slow === "open" || confirming) App.busy.fail({ title: t("pay.busy.errorTitle"), text: err.code === "not_found" ? t("pay.err.link") : errText(err), err: err });
       else clearTimeout(slow);
       App.showStatus(st, "error", err.code === "not_found" ? t("pay.err.link") : errText(err));
     });
@@ -304,7 +304,7 @@
         try { (window.top || window).location.href = res.url; } catch (e) { App.busy.close(); window.open(res.url, "_blank", "noopener"); }
       }, function (err) {
         go.disabled = false;
-        App.busy.fail({ title: t("pay.busy.failTitle"), text: errText(err) });
+        App.busy.fail({ title: t("pay.busy.failTitle"), text: errText(err), err: err });
         App.showStatus(st, "error", errText(err));
       });
     });
