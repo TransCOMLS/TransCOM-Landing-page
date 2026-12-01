@@ -129,6 +129,18 @@ let slow = {}, fail = {};
   await p.locator('#dash-view .pay-item').first().locator('button:has-text("บันทึกข้อมูล")').click();
   await p.waitForSelector('#dash-view .dash-saved:not(:empty)');
   ok(g.sheets.Reports.data.some(r => r.includes('แก้แล้ว')), 'status saved');
+  // fix round: export everything open as one zip, then close the round
+  p.on('dialog', d => d.accept());
+  await p.click('#dash-view .dash-card .btn-primary:has-text("ส่งออกให้ผู้พัฒนา")');
+  const dl = await p.waitForEvent('download');
+  ok(/^transcom-bugs-B-\d{4}-\d{2}-\d{2}\.zip$/.test(dl.suggestedFilename()), 'export downloads one zip: ' + dl.suggestedFilename());
+  await p.waitForSelector('#dash-view .form-status.success:has-text("ส่งออกรอบ B-")');
+  ok(/แนบไฟล์ transcom-bugs-B-/.test(await p.textContent('#dash-view .form-status.success')) && await p.isVisible('#dash-view button:has-text("แก้แล้วทั้งรอบ")'), 'round shown, waiting for the fix');
+  ok(g.sheets.Reports.data.some(r => r.includes('ส่งผู้พัฒนาแล้ว')), 'open reports marked "sent to developer"');
+  await p.screenshot({ path: out('admin-rounds-1366.png'), fullPage: true });
+  await p.click('#dash-view button:has-text("แก้แล้วทั้งรอบ")');
+  await p.waitForFunction(() => !document.querySelector('#dash-view button.btn-sm') || !Array.from(document.querySelectorAll('#dash-view button')).some(b => /แก้แล้วทั้งรอบ/.test(b.textContent)));
+  ok(!g.sheets.Reports.data.slice(1).some(r => r.includes('ส่งผู้พัฒนาแล้ว')), 'round marked fixed');
   await p.screenshot({ path: out('admin-reports-1366.png'), fullPage: true });
   await p.click('#dash-view .dash-tab:nth-child(2)');
   await p.waitForSelector('#dash-view .pay-list');

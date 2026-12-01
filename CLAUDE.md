@@ -390,6 +390,13 @@ provider manages all jobs from one Google Sheet, with no paid server.
       - DBD badge: if DBD's picture fails to load, app.js `initDbdBadge` adds `.is-broken` (CSS hides DBD's plate) and our own
         `.dbd-fallback` text link to the same DBD page; DBD's snippet stays untouched. Cause on the owner's phone unknown (DBD's
         server is unreachable from here to test).
+      - Fix rounds (owner 2026-12-01: collect reports, export monthly, fix as one update): status `sent` (ส่งผู้พัฒนาแล้ว) + Reports
+        column `batch` (`B-<yyyy-MM-dd>`). `adminReportExport` marks every new/working report sent, returns one zip
+        (`Utilities.zip`: `bugs-B-….md` scrubbed by `scrub_` — e-mails, Thai phones, 13-digit numbers; matching ErrorLog stacks by ref;
+        system errors since Script Property `REPORT_LAST_EXPORT`, grouped by `errorGroups_`; `screenshots/<id>-<name>`).
+        `adminReportBatchDone {batch, note, notify}` closes a round (+ thank-you mail). Monthly `reportsDigest` trigger (1st, 8 am; quiet
+        months send nothing). portal.js `roundsCard`. **When the owner sends a `transcom-bugs-B-….zip`: unzip, fix every item as one
+        update, add tests, then tell the owner to mark the round fixed.**
       Tests: unit/reports.js, e2e/report.js.
 - [x] Letterhead (owner 2026-11-19): `docPdf_(html, name)` = HTML → Google Doc (Drive API import with `ScriptApp.getOAuthToken()`) →
       `letterhead_` (A4, logo `img/letterhead-logo.png` fetched from the live site, shop name + contacts, navy/blue bar, footer with
@@ -421,7 +428,7 @@ The owner asked to stop after each phase and show the result before continuing.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 38 suites, ~1,218 checks (2026-11-30). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 38 suites, ~1,234 checks (2026-12-01). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.

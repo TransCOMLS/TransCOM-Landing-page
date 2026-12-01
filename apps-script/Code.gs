@@ -496,7 +496,9 @@ var ACTIONS = {
   reportProblem: reportProblem_,
   adminReports: adminReports_,
   adminReportUpdate: adminReportUpdate_,
-  adminReportFile: adminReportFile_
+  adminReportFile: adminReportFile_,
+  adminReportExport: adminReportExport_,
+  adminReportBatchDone: adminReportBatchDone_
 };
 
 /* ======================================================================
@@ -2705,6 +2707,8 @@ function installTriggers_() {
   if (have.indexOf('purgeDueJobs') === -1) ScriptApp.newTrigger('purgeDueJobs').timeBased().everyDays(1).atHour(3).create();
   if (have.indexOf('checkPayments') === -1) ScriptApp.newTrigger('checkPayments').timeBased().everyMinutes(15).create();
   if (have.indexOf('translatorChecks') === -1) ScriptApp.newTrigger('translatorChecks').timeBased().everyHours(1).create();
+  // owner 2026-12-01: monthly summary of problem reports, 1st of the month
+  if (have.indexOf('reportsDigest') === -1) ScriptApp.newTrigger('reportsDigest').timeBased().onMonthDay(1).atHour(8).create();
 }
 
 /* ======================================================================
@@ -5253,9 +5257,10 @@ var REPORT_COLS = [
   ['shot', 'ภาพหน้าจอ (ห้ามแก้)'],      // <Drive file id>|<name>
   ['note', 'บันทึก (แอดมิน)'],
   ['updatedAt', 'แก้ไขล่าสุด'],
-  ['updatedBy', 'แก้ไขโดย']
+  ['updatedBy', 'แก้ไขโดย'],
+  ['batch', 'รอบแก้ไข']                // B-<yyyy-MM-dd>, set when exported for the developer
 ];
-var REPORT_STATUSES = [{ code: 'new', th: 'ใหม่' }, { code: 'working', th: 'กำลังแก้' }, { code: 'done', th: 'แก้แล้ว' }];
+var REPORT_STATUSES = [{ code: 'new', th: 'ใหม่' }, { code: 'working', th: 'กำลังแก้' }, { code: 'sent', th: 'ส่งผู้พัฒนาแล้ว' }, { code: 'done', th: 'แก้แล้ว' }];
 var REF_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
 function refCode_(prefix) {
@@ -5332,7 +5337,7 @@ function reportObj_(r, tz) {
   return { id: String(r.id), at: iso_(r.at), day: day_(r.at, tz), status: codeOf_(REPORT_STATUSES, r.status, 'new'),
            email: String(r.email || ''), name: String(r.name || ''), page: String(r.page || ''), ref: String(r.ref || ''),
            text: String(r.text || ''), tech: String(r.tech || ''), shot: shot ? { id: shot.slice(0, i), name: shot.slice(i + 1) } : null,
-           note: String(r.note || ''), updatedAt: iso_(r.updatedAt), updatedBy: String(r.updatedBy || '') };
+           note: String(r.note || ''), updatedAt: iso_(r.updatedAt), updatedBy: String(r.updatedBy || ''), batch: String(r.batch || '') };
 }
 function adminReports_(req) {
   need_(req, ['admin']);
@@ -5341,8 +5346,17 @@ function adminReports_(req) {
   var errors = rowsIfSheet_(SHEETS.errors, ERROR_COLS).filter(function (r) { return r.ref; }).slice(-200).reverse().map(function (r) {
     return { at: iso_(r.at), day: day_(r.at, tz), ref: String(r.ref), action: String(r.action || ''), message: String(r.message || ''), stack: String(r.stack || '') };
   });
+  var batches = {};
+  reports.forEach(function (r) {
+    if (!r.batch) return;
+    var b = batches[r.batch] || (batches[r.batch] = { batch: r.batch, count: 0, open: 0 });
+    b.count++; if (r.status !== 'done') b.open++;
+  });
   return { ok: true, reports: reports.slice(0, 300), errors: errors,
-           counts: { new: reports.filter(function (r) { return r.status === 'new'; }).length, total: reports.length } };
+           batches: Object.keys(batches).sort().reverse().map(function (k) { return batches[k]; }).slice(0, 24),
+           lastExport: PropertiesService.getScriptProperties().getProperty('REPORT_LAST_EXPORT') || '',
+           counts: { new: reports.filter(function (r) { return r.status === 'new'; }).length,
+                     open: reports.filter(function (r) { return r.status === 'new' || r.status === 'working'; }).length, total: reports.length } };
 }
 function adminReportUpdate_(req) {
   var me = need_(req, ['admin']);
@@ -5365,6 +5379,153 @@ function adminReportFile_(req) {
   if (!o || !o.shot) fail_('not_found');
   var file = DriveApp.getFileById(o.shot.id);
   return { ok: true, name: o.shot.name, mime: file.getMimeType(), data: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+
+/* ---------- fix rounds: export for the developer → fix → mark the round fixed (owner 2026-12-01) ----------
+   Export takes every open report (ใหม่ / กำลังแก้), gives them a round code (B-<yyyy-MM-dd>), marks them "ส่งผู้พัฒนาแล้ว"
+   and returns one zip: bugs.md (no e-mails, names or phone numbers; matching ErrorLog details; system errors since the
+   last export, grouped) + the screenshots. When the update is live, the admin marks the whole round fixed (optionally
+   e-mailing the people who left an address). Monthly summary e-mail: reportsDigest (trigger, 1st of the month). */
+
+function scrub_(s) {
+  return String(s || '')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[อีเมล]')
+    .replace(/(^|[^\d])0\d[\d\s-]{7,11}\d(?!\d)/g, '$1[เบอร์โทร]')
+    .replace(/\b\d{13}\b/g, '[เลข 13 หลัก]');
+}
+function refsIn_(s) { return String(s || '').match(/\b[ECJS]-\d{6}-[2-9A-HJKMNP-Z]{4}\b/g) || []; }
+function errorGroups_(errs) {
+  var map = {};
+  errs.forEach(function (e) {
+    var k = e.action + '|' + e.message;
+    if (!map[k]) map[k] = { action: e.action, message: e.message, count: 0, first: e.at, last: e.at, refs: [], stack: e.stack };
+    var g = map[k]; g.count++; if (e.at < g.first) g.first = e.at; if (e.at > g.last) g.last = e.at;
+    if (g.refs.length < 5) g.refs.push(e.ref);
+  });
+  return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return b.count - a.count; });
+}
+
+function adminReportExport_(req) {
+  var me = need_(req, ['admin']);
+  var tz = ss_().getSpreadsheetTimeZone(), today = today_();
+  var props = PropertiesService.getScriptProperties();
+  var since = props.getProperty('REPORT_LAST_EXPORT') || '';
+  var batch = 'B-' + today, picked = [];
+  withLock_(function () {
+    var t = table_(SHEETS.reports, REPORT_COLS);
+    // a second export on the same day joins that day's round
+    t.rows.forEach(function (r) {
+      if (!r.id) return;
+      var st = codeOf_(REPORT_STATUSES, r.status, 'new');
+      if (st !== 'new' && st !== 'working') return;
+      updateRow_(t, r, { status: labelOf_(REPORT_STATUSES, 'sent'), batch: batch, updatedAt: new Date(), updatedBy: me.email });
+      picked.push(reportObj_(r, tz));
+    });
+  });
+  var errs = rowsIfSheet_(SHEETS.errors, ERROR_COLS).filter(function (r) { return r.ref; }).map(function (r) {
+    return { at: iso_(r.at), ref: String(r.ref), action: String(r.action || ''), message: String(r.message || ''), stack: String(r.stack || '') };
+  });
+  var byRef = {};
+  errs.forEach(function (e) { byRef[e.ref] = e; });
+  var newErrs = errs.filter(function (e) { return !since || e.at > since; });
+  var L = [];
+  L.push('# TransCOM — รายงานปัญหา รอบ ' + batch);
+  L.push('');
+  L.push('- ส่งออกเมื่อ: ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd') + ' โดยผู้ดูแลระบบ');
+  L.push('- รายงานจากผู้ใช้: ' + picked.length + ' เรื่อง · ข้อผิดพลาดของระบบ' + (since ? 'ตั้งแต่ส่งออกครั้งก่อน (' + since.slice(0, 10) + ')' : 'ทั้งหมด') + ': ' + newErrs.length + ' ครั้ง');
+  L.push('- ตัดอีเมล ชื่อ เบอร์โทร และเลข 13 หลักออกแล้ว');
+  L.push('');
+  L.push('## รายงานจากผู้ใช้');
+  if (!picked.length) L.push('', '_ไม่มี_');
+  picked.forEach(function (r, i) {
+    L.push('', '### ' + (i + 1) + '. ' + r.id + ' (' + r.day + ', หน้า ' + (r.page || '-') + ')');
+    L.push('', '> ' + scrub_(r.text).replace(/\n/g, '\n> '));
+    var refs = refsIn_(r.ref + ' ' + r.tech).filter(function (x, j, a) { return a.indexOf(x) === j; });
+    if (refs.length) {
+      L.push('', '**รหัสอ้างอิง:** ' + refs.join(', '));
+      refs.forEach(function (ref) {
+        var e = byRef[ref];
+        if (e) L.push('', '- `' + ref + '` ' + e.action + ': ' + e.message, '', '```', scrub_(e.stack).slice(0, 1500), '```');
+      });
+    }
+    if (r.tech) L.push('', '<details><summary>ข้อมูลอุปกรณ์</summary>', '', '```', scrub_(r.tech), '```', '', '</details>');
+    if (r.shot) L.push('', 'ภาพหน้าจอ: `screenshots/' + r.id + '-' + r.shot.name + '`');
+    if (r.note) L.push('', 'บันทึกแอดมิน: ' + scrub_(r.note));
+  });
+  L.push('', '## ข้อผิดพลาดของระบบ (จัดกลุ่ม)');
+  var groups = errorGroups_(newErrs);
+  if (!groups.length) L.push('', '_ไม่มี_');
+  groups.forEach(function (g) {
+    L.push('', '- **' + g.count + ' ครั้ง** · ' + g.action + ': ' + g.message + ' (' + g.first.slice(0, 10) + ' – ' + g.last.slice(0, 10) + ') · ' + g.refs.join(', '));
+    if (g.stack) L.push('', '```', scrub_(g.stack).slice(0, 1500), '```');
+  });
+  var blobs = [Utilities.newBlob(L.join('\n') + '\n', 'text/markdown', 'bugs-' + batch + '.md')];
+  picked.forEach(function (r) {
+    if (!r.shot) return;
+    try { blobs.push(DriveApp.getFileById(r.shot.id).getBlob().setName('screenshots/' + r.id + '-' + r.shot.name)); } catch (e) { /* file removed */ }
+  });
+  var zip = Utilities.zip(blobs, 'transcom-bugs-' + batch + '.zip');
+  props.setProperty('REPORT_LAST_EXPORT', new Date().toISOString());
+  var out = adminReports_(req);
+  out.export = { batch: batch, count: picked.length, errors: newErrs.length, name: 'transcom-bugs-' + batch + '.zip',
+                 data: Utilities.base64Encode(zip.getBytes()) };
+  return out;
+}
+
+// The update is live: close the whole round (and thank the people who left an e-mail)
+function adminReportBatchDone_(req) {
+  var me = need_(req, ['admin']);
+  var batch = String(req.batch || '');
+  if (!/^B-\d{4}-\d{2}-\d{2}$/.test(batch)) fail_('not_found');
+  var note = text_(req.note, 300), mails = [];
+  withLock_(function () {
+    var t = table_(SHEETS.reports, REPORT_COLS), n = 0;
+    t.rows.forEach(function (r) {
+      if (String(r.batch) !== batch || codeOf_(REPORT_STATUSES, r.status, 'new') === 'done') return;
+      n++;
+      var add = 'แก้แล้วในรอบ ' + batch + (note ? ' — ' + note : '');
+      updateRow_(t, r, { status: labelOf_(REPORT_STATUSES, 'done'), note: (String(r.note || '') ? r.note + '\n' : '') + add,
+                         updatedAt: new Date(), updatedBy: me.email });
+      if (req.notify === true && r.email) mails.push({ to: String(r.email), id: String(r.id) });
+    });
+    if (!n) fail_('not_found');
+  });
+  mails.forEach(function (m) {
+    try {
+      MailApp.sendEmail({ to: m.to, name: CONFIG.serviceName, subject: 'ปัญหาที่ท่านแจ้งได้รับการแก้ไขแล้ว (' + m.id + ')',
+        htmlBody: mailLayout_({ th: true, title: 'ขอบคุณที่แจ้งปัญหา', intro: ['ปัญหาที่ท่านแจ้งไว้ (เลขที่ ' + m.id + ') ได้รับการแก้ไขในการปรับปรุงระบบรอบล่าสุดแล้ว',
+          'หากยังพบปัญหาอยู่ แจ้งได้อีกครั้งจากลิงก์ "แจ้งปัญหาการใช้งาน" ท้ายเว็บไซต์'], button: { label: 'เปิดเว็บไซต์', url: CONFIG.siteUrl } }) });
+    } catch (e) { console.error('fixed mail: ' + e); }
+  });
+  var out = adminReports_(req);
+  out.notified = mails.length;
+  return out;
+}
+
+// Monthly summary to the shop (trigger: 1st of each month, morning)
+function reportsDigest() {
+  var tz = ss_().getSpreadsheetTimeZone();
+  var month = recentMonths_(2, tz)[1];
+  var reports = rowsIfSheet_(SHEETS.reports, REPORT_COLS).filter(function (r) { return r.id; }).map(function (r) { return reportObj_(r, tz); });
+  var inMonth = reports.filter(function (r) { return r.day.slice(0, 7) === month; });
+  var open = reports.filter(function (r) { return r.status === 'new' || r.status === 'working'; });
+  var sent = reports.filter(function (r) { return r.status === 'sent'; });
+  var errs = rowsIfSheet_(SHEETS.errors, ERROR_COLS).filter(function (r) { return r.ref && day_(r.at, tz).slice(0, 7) === month; }).map(function (r) {
+    return { at: iso_(r.at), ref: String(r.ref), action: String(r.action || ''), message: String(r.message || '') };
+  });
+  if (!inMonth.length && !open.length && !sent.length && !errs.length) return 'quiet';
+  var top = errorGroups_(errs).slice(0, 5).map(function (g) { return g.count + ' ครั้ง · ' + esc_(g.action + ': ' + g.message); });
+  var intro = [
+    'เดือน ' + month + ': รายงานจากผู้ใช้ <b>' + inMonth.length + '</b> เรื่อง · ข้อผิดพลาดของระบบ <b>' + errs.length + '</b> ครั้ง',
+    'ยังไม่ได้ส่งแก้: <b>' + open.length + '</b> เรื่อง' + (sent.length ? ' · ส่งผู้พัฒนาแล้ว รอแก้: ' + sent.length + ' เรื่อง' : ''),
+    top.length ? 'ข้อผิดพลาดที่เกิดบ่อย:<br>' + top.join('<br>') : '',
+    open.length ? 'พร้อมเมื่อไร กด "ส่งออกให้ผู้พัฒนา" ในหน้ารายงานปัญหา แล้วส่งไฟล์ให้ผู้พัฒนา' : ''
+  ].filter(String);
+  try {
+    MailApp.sendEmail({ to: providerEmail_(), name: CONFIG.serviceName, subject: 'สรุปรายงานปัญหาประจำเดือน ' + month,
+      htmlBody: mailLayout_({ th: true, title: 'สรุปรายงานปัญหาประจำเดือน', intro: intro, button: { label: 'เปิดหน้ารายงานปัญหา', url: CONFIG.siteUrl + '/#account' } }) });
+  } catch (e) { console.error('digest mail: ' + e); }
+  return 'sent';
 }
 
 /* ======================================================================

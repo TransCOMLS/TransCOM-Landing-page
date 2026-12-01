@@ -2619,7 +2619,56 @@
   };
 
   /* ---------- problem reports + system error log (owner 2026-11-30) ---------- */
-  var REPORT_STATUS = ["new", "working", "done"];
+  var REPORT_STATUS = ["new", "working", "sent", "done"];
+  var exportedMsg = "";   // shown once on the redrawn page after an export
+  function saveBase64(data, name, mime) {
+    var bin = atob(data), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([bytes], { type: mime || "application/octet-stream" }));
+    var a = el("a"); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+  // Fix rounds (owner 2026-12-01): export every open report as one zip for the developer, then close the round once fixed
+  function roundsCard(box, res) {
+    var c = card(box, "report.roundsTitle");
+    c.appendChild(el("p", "note", t("report.roundsNote")));
+    c.appendChild(el("p", null, t("report.openNow", { n: res.counts.open }) + (res.lastExport ? " · " + t("report.lastExport", { date: day(res.lastExport) }) : "")));
+    var st = el("div", "form-status"); st.hidden = true;
+    var go = button(t("report.export", { n: res.counts.open }), "btn btn-primary", function () {
+      if (!window.confirm(t("report.exportConfirm", { n: res.counts.open }))) return;
+      busy(go, true);
+      api("adminReportExport", {}).then(function (r2) {
+        saveBase64(r2.export.data, r2.export.name, "application/zip");
+        exportedMsg = t("report.exported", { batch: r2.export.batch, n: r2.export.count, e: r2.export.errors, file: r2.export.name });
+        show("a-reports");
+      }, function (err) { status(st, "error", errText(err)); busy(go, false); });
+    });
+    var row = el("div", "actions"); row.appendChild(go); c.appendChild(row);
+    var done = el("div", "form-status report-export-done"); done.hidden = true; c.appendChild(done);
+    if (exportedMsg) { status(done, "success", exportedMsg); exportedMsg = ""; }
+    c.appendChild(st);
+    var waiting = (res.batches || []).filter(function (b) { return b.open > 0; });
+    waiting.forEach(function (b) {
+      var sub = el("div", "dash-subcard");
+      sub.appendChild(el("p", "job-no", t("report.round", { batch: b.batch, n: b.count })));
+      var note = input("text", "", { maxlength: "300", placeholder: t("report.roundNotePh"), "aria-label": t("report.roundNotePh") });
+      sub.appendChild(note);
+      var notify = checkbox("report.notify", true);
+      var cbs = el("div", "dash-checks"); cbs.appendChild(notify); sub.appendChild(cbs);
+      var s3 = el("div", "form-status"); s3.hidden = true;
+      var fix = button(t("report.roundDone"), "btn btn-outline btn-sm", function () {
+        if (!window.confirm(t("report.roundDoneConfirm", { batch: b.batch, n: b.open }))) return;
+        busy(fix, true);
+        api("adminReportBatchDone", { batch: b.batch, note: note.value.trim(), notify: notify.input.checked }).then(function () { show("a-reports"); },
+          function (err) { status(s3, "error", errText(err)); busy(fix, false); });
+      });
+      var r = el("div", "actions"); r.appendChild(fix); sub.appendChild(r); sub.appendChild(s3);
+      c.appendChild(sub);
+    });
+    var closed = (res.batches || []).filter(function (b) { return b.open === 0; }).slice(0, 6);
+    if (closed.length) c.appendChild(el("p", "hint", t("report.roundsClosed", { list: closed.map(function (b) { return b.batch + " (" + b.count + ")"; }).join(", ") })));
+  }
   VIEWS["a-reports"] = function (box, tab) {
     tab = tab === "errors" ? "errors" : "reports";
     heading(box, "report.admin", button(t("acct.refresh"), "btn-link", function () { draw(); }));
@@ -2651,6 +2700,7 @@
         ec.appendChild(ul);
         return;
       }
+      roundsCard(box, res);
       var c = card(box);
       if (!res.reports.length) { empty(c, "report.noReports"); return; }
       var list = el("ul", "pay-list");
@@ -2658,7 +2708,7 @@
         var li = el("li", "pay-item");
         var top = el("div", "pay-item-top");
         top.appendChild(el("span", "job-no", r.id));
-        top.appendChild(el("span", "flag " + (r.status === "new" ? "flag-warn" : r.status === "done" ? "flag-ok" : ""), t("report.st." + r.status)));
+        top.appendChild(el("span", "flag " + (r.status === "new" ? "flag-warn" : r.status === "done" ? "flag-ok" : ""), t("report.st." + r.status) + (r.batch ? " · " + r.batch : "")));
         li.appendChild(top);
         li.appendChild(el("p", "job-meta", [day(r.day), r.name || r.email || t("report.anon"), r.page].filter(Boolean).join(" · ")));
         li.appendChild(el("p", "acc-desc report-text", r.text));

@@ -45,7 +45,7 @@ function load(codePath, opts) {
   function iter(l) { let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; }
   function File(blob, folder) { this.id = 'X' + String(++drive.seq).padStart(14, '0'); this.folder = folder; this.name = blob.name; this.type = blob.type; this.bytes = blob.bytes; this.size = blob.bytes.length; this.trashed = false; }
   File.prototype = { getId() { return this.id; }, getName() { return this.name; }, getSize() { return this.size; }, getMimeType() { return this.type; },
-    getBlob() { const b = this.bytes; return { getBytes: () => b }; }, setTrashed(v) { this.trashed = v; },
+    getBlob() { const b = this.bytes; return { name: this.name, getBytes: () => b, setName(n) { this.name = n; return this; }, getName() { return this.name; } }; }, setTrashed(v) { this.trashed = v; },
     getAs(t) { const self = this; return { type: t, fromDoc: true, name: self.name, bytes: [1], getBytes: () => [1], setName(n) { this.name = n; return this; }, getName() { return this.name; } }; }, setSharing(a) { if (drive.blockSharing) throw new Error('policy'); this.sharing = a; } };
   const triggers = [];
   // Fake Beam (Playground-like): payment links, charges, refunds, transactions
@@ -114,6 +114,9 @@ function load(codePath, opts) {
       },
       base64Encode: bytes => typeof bytes === 'string' ? Buffer.from(bytes, 'utf8').toString('base64') : Buffer.from(bytes.map(b => b & 255)).toString('base64'),
       sleep: () => {},
+      // stand-in zip: the bytes are a JSON list of the entries (name + text of text files), enough to check what went in
+      zip: (blobs, name) => { const list = blobs.map(b => ({ name: b.getName ? b.getName() : b.name, text: /\.md$/.test(b.getName ? b.getName() : b.name) ? Buffer.from((b.getBytes()).map(x => x & 255)).toString('utf8') : '' }));
+        const bytes = Array.from(Buffer.from(JSON.stringify(list), 'utf8')); return { name, entries: list, getBytes: () => bytes, getName: () => name }; },
       base64Decode: s => { if (!/^[A-Za-z0-9+/=]*$/.test(s)) throw new Error('bad'); return Array.from(Buffer.from(s, 'base64')); },
       newBlob: (bytes, type, name) => ({ bytes, type, name, getBytes: () => (typeof bytes === 'string' ? Array.from(Buffer.from(bytes, 'utf8')).map(x => x > 127 ? x - 256 : x) : bytes), getAs(t) { return Object.assign({}, this, { type: t, converted: true }); }, setName(n) { this.name = n; return this; }, getName() { return this.name; } }),
       computeHmacSha256Signature: (value, key) => Array.from(crypto.createHmac('sha256', Buffer.from(key.map(x => x & 255))).update(Buffer.from(value.map(x => x & 255))).digest()).map(x => x > 127 ? x - 256 : x),

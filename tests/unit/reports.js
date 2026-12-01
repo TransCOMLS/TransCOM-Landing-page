@@ -44,3 +44,31 @@ ok(up.status === 'done' && up.note === 'แก้ปุ่มชำระเง�
 ok(P({ action: 'adminReportUpdate', token: admin, id: r.id, status: 'nope' }).error === 'invalid_choice', 'only known statuses');
 const f = P({ action: 'adminReportFile', token: admin, id: r.id });
 ok(f.ok && f.data === 'QUJD' && f.name === 'shot.png', 'admin downloads the screenshot');
+
+// ---- fix rounds (owner 2026-12-01): export → zip for the developer → round marked fixed; monthly summary
+ok(g.triggers.includes('reportsDigest'), 'monthly summary trigger installed');
+const r3 = P({ action: 'reportProblem', report: { text: 'โทร 0812345678 หรืออีเมล someone@example.com ก็ได้ เลขบัตร 1101700000001', email: 'guest2@example.com', ref: 'E-261130-ABCD', tech: 'recent errors:\n  x E-261130-ABCD server' }, shot: { name: 'shot2.png', data: 'QUJD' } });
+g.ctx.ACTIONS.boom = () => { null.x = 1; };
+const ref2 = P({ action: 'boom' }).ref, ref3 = P({ action: 'boom' }).ref;
+let ex = P({ action: 'adminReportExport', token: admin });
+const files = JSON.parse(Buffer.from(ex.export.data, 'base64').toString('utf8'));
+const md = files.find(f => /\.md$/.test(f.name)).text;
+ok(ex.ok && /^B-\d{4}-\d{2}-\d{2}$/.test(ex.export.batch) && ex.export.count >= 2 && /transcom-bugs-B-/.test(ex.export.name), 'export: round ' + ex.export.batch + ', ' + ex.export.count + ' reports, one zip');
+ok(md.includes(r3.id) && md.includes('[เบอร์โทร]') && md.includes('[อีเมล]') && md.includes('[เลข 13 หลัก]') && !/@example\.com|0812345678|1101700000001/.test(md), 'markdown: reports in, e-mails / phones / 13-digit numbers removed');
+ok(md.includes('3 ครั้ง') && md.includes('boom') && md.includes(ref2) && md.includes(ref3), 'system errors grouped (3× boom) with their codes');
+ok(files.some(f => /^screenshots\/R-.*shot2\.png$/.test(f.name)), 'screenshots in the zip');
+ex = P({ action: 'adminReports', token: admin });
+const sent = ex.reports.filter(x => x.status === 'sent');
+ok(sent.length >= 2 && sent.every(x => x.batch) && ex.counts.open === 0 && ex.batches[0].open === sent.length, 'exported reports marked "sent to developer" with the round');
+const again = P({ action: 'adminReportExport', token: admin });
+ok(again.export.count === 0 && !JSON.parse(Buffer.from(again.export.data, 'base64').toString('utf8'))[0].text.includes('boom'), 'a second export has no repeats (reports or errors)');
+n = g.mail.length;
+let bd = P({ action: 'adminReportBatchDone', token: admin, batch: sent[0].batch, note: 'อัปเดต 20261201a', notify: true });
+ok(bd.ok && bd.reports.filter(x => x.batch === sent[0].batch).every(x => x.status === 'done' && /แก้แล้วในรอบ/.test(x.note)), 'round marked fixed with a note');
+ok(bd.notified >= 1 && g.mail.slice(n).some(m => m.to === 'guest2@example.com' && /แก้ไขแล้ว/.test(m.subject)), 'people who left an e-mail are thanked');
+ok(P({ action: 'adminReportBatchDone', token: admin, batch: sent[0].batch }).error === 'not_found', 'a closed round cannot be closed again');
+ok(P({ action: 'adminReportExport', token: cust }).error === 'forbidden', 'only the admin exports');
+// monthly summary
+n = g.mail.length;
+const dg = g.ctx.reportsDigest();
+ok((dg === 'sent' && g.mail.slice(n).some(m => /สรุปรายงานปัญหาประจำเดือน/.test(m.subject))) || dg === 'quiet', 'monthly summary e-mail (' + dg + ')');
