@@ -155,7 +155,10 @@ provider manages all jobs from one Google Sheet, with no paid server.
   start / ready, internal notes), admin (overview stats + bars, all jobs search/filter, job
   detail: assign, status, cancel approve/reject, notes, files; users & roles; discounts). Listens
   to `accountchange` from account.js. New accounts without a name open on the profile view.
-  Customers are never told who translated. Sidebar on ≥1024px; a scrollable chip row below.
+  Customers are never told who translated. Menu (owner 2026-12-02, `drawMenu`): groups fold like the header menu — one open
+  at a time (`state.navOpen`), the current page's group opens by itself on each page change; group rows are bold with an icon
+  (`ICON_PATHS`/`GROUP_ICON`) and a chevron, pages sit indented under a guide line. Sidebar on ≥1024px; below that the groups are
+  wrapping chips and the open group's pages show in a tinted box under them. Tests click pages with `tests/lib/dash.js` `dashNav`.
   Phase 6: customer `c-quotes`/`c-pay`/`c-payHistory`/`c-points` (membership card, levels, rewards), quote card on `c-job`;
   admin quote form + payments/refund on `a-job` (`adminMoneyCard`), `a-payments` (live/test tabs, month totals, webhook URL),
   `a-rewards` (gifts + redemption requests), money stats on `a-overview`; coupon flag `stackable`.
@@ -434,7 +437,7 @@ The owner asked to stop after each phase and show the result before continuing.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 38 suites, ~1,234 checks (2026-12-01). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 38 suites, ~1,253 checks (2026-12-02). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.

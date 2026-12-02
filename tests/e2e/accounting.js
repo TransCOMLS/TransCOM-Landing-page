@@ -4,6 +4,7 @@ const { chromium } = require('../lib/browser');
 const { load } = require('../lib/mock');
 const OUT = require('../lib/paths').out(__filename), out = f => require('path').join(OUT, f);
 const g = load(require('../lib/paths').CODE_GS);
+const { dashNav } = require('../lib/dash');
 const C = g.ctx;
 C.setup();
 const URL = 'https://script.google.com/macros/s/TEST/exec';
@@ -45,7 +46,7 @@ C.appendRow_(C.table_('Payouts', C.PAYOUT_COLS), { month: last, email: 'tr@examp
     return { ctx, p };
   }
   const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const nav = (p, text) => p.locator('#dash-nav .dash-link', { hasText: text }).first().click();
+  const nav = (p, text) => dashNav(p, text);
   const field = (p, label) => p.locator('#dash-view .acc-form .field', { has: p.locator('label', { hasText: label }) }).first();
 
   // ---- accountant, PC

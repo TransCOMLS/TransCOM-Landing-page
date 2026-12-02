@@ -9,6 +9,7 @@ const P = g.post;
 const signIn = (email, name) => { P({ action: 'requestCode', email }); const tk = P({ action: 'verifyCode', email, code: g.lastCode() }).token; if (name) P({ action: 'updateProfile', token: tk, profile: { name } }); return tk; };
 const admin = signIn('owner@example.com', 'เจ้าของ');
 const pic = require('fs').readFileSync(require('path').join(require('../lib/paths').ROOT, 'img', 'icon-192.png'));
+const { dashNav } = require('../lib/dash');
 
 (async () => {
   const b = await chromium.launch();
@@ -58,7 +59,7 @@ const pic = require('fs').readFileSync(require('path').join(require('../lib/path
     await p.waitForSelector('#dash-view .dash-stat');
     ok((await p.textContent('#dash-view')).includes('ผู้เยี่ยมชมเว็บไซต์'), tag + ' admin overview: visitors card');
     // ---- coupons
-    await p.locator('#dash-nav .dash-link', { hasText: 'โค้ดส่วนลด' }).click();
+    await dashNav(p, 'โค้ดส่วนลด');
     await p.waitForSelector('#dash-view .grid-2 input');
     const inputs = p.locator('#dash-view .dash-card').first();
     if (w === 1366) {
@@ -81,7 +82,7 @@ const pic = require('fs').readFileSync(require('path').join(require('../lib/path
       ok(!g.sheets.Coupons.data.some(r => r[0] === 'NEW10'), 'delete a code (after confirming)');
     }
     // ---- posts
-    await p.locator('#dash-nav .dash-link', { hasText: 'ประชาสัมพันธ์' }).click();
+    await dashNav(p, 'ประชาสัมพันธ์');
     await p.waitForSelector('.dash-pic');
     if (w === 1366) {
       const f = p.locator('#dash-view .dash-card').first();
