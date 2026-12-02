@@ -14,7 +14,7 @@ function load(codePath, opts) {
     getMaxRows() { return 1000; }, getMaxColumns() { return this.maxCols; }, insertColumnsAfter(after, n) { this.maxCols += n; },
     appendRow(r) { this.maxCols = Math.max(this.maxCols, r.length); this.data.push(r.map(v => typeof v === 'string' && v[0] === "'" ? v.slice(1) : v)); },
     deleteRow(n) { this.data.splice(n - 1, 1); },
-    hideSheet() { this.hidden = true; }, setFrozenRows() {}, setColumnWidth() {}, clear() { this.data = []; },
+    hideSheet() { this.hidden = true; }, isSheetHidden() { return !!this.hidden; }, setFrozenRows() {}, setColumnWidth() {}, clear() { this.data = []; },
     getConditionalFormatRules() { return []; }, setConditionalFormatRules() {},
     getRange(r, c, nr = 1, nc = 1) {
       const sh = this;

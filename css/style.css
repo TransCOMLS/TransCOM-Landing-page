@@ -270,6 +270,44 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .account-btn svg { width: 22px; height: 22px; flex: none; }
 .account-btn:hover { border-color: var(--accent); }
 .account-btn.is-signed-in { background: var(--accent-soft); border-color: var(--accent-line); }
+/* profile picture (owner 2026-12-02): shown only to the person themself; organisation logos also to the team */
+.account-avatar { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; background: #ffffff; }
+.account-btn.has-avatar svg { display: none; }
+.avatar-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.avatar-preview {
+  flex: none; width: 76px; height: 76px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 1.75rem; border: 1px solid var(--border);
+}
+.avatar-preview.is-logo { border-radius: var(--radius); }
+.avatar-preview img { width: 100%; height: 100%; object-fit: cover; display: block; background: #ffffff; }
+.avatar-actions { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.avatar-actions .btn-link { min-height: var(--tap); }
+.avatar-field .label { display: block; font-weight: 600; margin-bottom: 8px; }
+.avatar-field .form-status { margin-top: 8px; }
+.dash-avatar.has-img { overflow: hidden; background: #ffffff; }
+/* crop pop-up: drag / zoom inside a square; circle guide for people, rounded square for logos */
+.modal.crop-modal { width: min(440px, calc(100vw - 32px)); }
+.crop-hint { margin: 0 0 12px; }
+.crop-stage {
+  position: relative; width: min(320px, 100%); aspect-ratio: 1; margin: 0 auto; overflow: hidden; touch-action: none;
+  cursor: grab; background: #ffffff; border-radius: var(--radius-sm); user-select: none;
+}
+.crop-stage:active { cursor: grabbing; }
+.crop-stage:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 3px; }
+.crop-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.crop-mask { position: absolute; inset: 0; pointer-events: none; border-radius: 50%; box-shadow: 0 0 0 999px rgba(10, 20, 35, 0.45); outline: 2px solid #ffffff; }
+.crop-stage.is-logo .crop-mask { border-radius: 14px; }
+.crop-zoom { display: flex; align-items: center; gap: 10px; width: min(320px, 100%); margin: 14px auto 0; color: var(--muted); font-weight: 700; }
+.crop-zoom input { flex: 1; min-height: var(--tap); accent-color: var(--accent); }
+.crop-foot { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.dash-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.job-logo, .dash-user-logo {
+  flex: none; width: 32px; height: 32px; object-fit: contain; border-radius: 8px; background: #ffffff;
+  border: 1px solid var(--border); vertical-align: middle;
+}
+.job-no:has(.job-logo) { display: inline-flex; align-items: center; gap: 10px; }
+.dash-user-logo { width: 28px; height: 28px; }
+.dash-user-name:has(.dash-user-logo) { display: flex; align-items: center; gap: 8px; }
 .account-label { display: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 640px) { .account-btn { display: inline-flex; } }
 /* Name/"Sign in" label only on wide screens, so the header menu keeps its room */
