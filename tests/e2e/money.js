@@ -3,6 +3,7 @@ const { chromium } = require('../lib/browser');
 const { load } = require('../lib/mock');
 const out = require('../lib/paths').out(__filename);
 const g = load(require('../lib/paths').CODE_GS);
+const { dashNav } = require('../lib/dash');
 g.ctx.setup();
 const URL = 'https://script.google.com/macros/s/TEST/exec';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
@@ -45,7 +46,7 @@ const tokens = { customer: cust, admin, guest: '' };
     return { ctx, p };
   }
   const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const nav = (p, text) => p.locator('#dash-nav .dash-link', { hasText: text }).first().click();
+  const nav = (p, text) => dashNav(p, text);
 
   // 1) admin makes the quote
   let { ctx, p } = await open('admin', 1366, 900, 'light', '#account');

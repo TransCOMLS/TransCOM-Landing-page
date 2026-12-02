@@ -2,6 +2,7 @@ const { chromium } = require('../lib/browser'); const fs = require('fs');
 const { load } = require('../lib/mock');
 const out = require('../lib/paths').out(__filename);
 const g = load(require('../lib/paths').CODE_GS, { realJobNo: true }); g.ctx.setup();
+const { dashNav } = require('../lib/dash');
 const URL = 'https://script.google.com/macros/s/TEST/exec';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const P = g.post;
@@ -27,7 +28,7 @@ const eJob = job(false, 'th-en'), paperJob = job(true, 'th-en');
   await p.goto('http://localhost:8765/#account');
   await p.waitForSelector('#dash-nav .dash-link');
   async function openJob(no) {
-    await p.locator('#dash-nav .dash-link', { hasText: 'งานทั้งหมด' }).click();
+    await dashNav(p, 'งานทั้งหมด');
     await p.locator('.job-item-btn', { hasText: no }).first().click();
     await p.waitForSelector('.dash-cert canvas');
   }

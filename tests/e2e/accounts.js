@@ -1,5 +1,6 @@
 const { chromium } = require('../lib/browser'); const { load } = require('../lib/mock');
 const out = require('../lib/paths').out(__filename); const g = load(require('../lib/paths').CODE_GS); g.ctx.setup();
+const { dashNav } = require('../lib/dash');
 const URL = 'https://script.google.com/macros/s/TEST/exec';
 const J = g.sheets.Jobs, head = J.data[0]; const row = o => head.map(h => o[h] === undefined ? '' : o[h]);
 J.appendRow(row({ 'เลขที่งาน': 'TR-2569-0007', 'วันที่ส่งงาน': new Date('2026-10-20'), 'สถานะ': 'ส่งใบเสนอราคาแล้ว', 'อีเมล': 'nida@example.com', 'คู่ภาษา': 'th-en', 'ประเภทเอกสาร': 'official', 'จำนวนหน้า': 3, 'วันที่ต้องการรับงาน': new Date('2026-11-10') }));
@@ -30,12 +31,12 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.fill('#a-code', real); await p.click('#acct-code-form button[type=submit]');
   await p.waitForSelector('#acct-home:not([hidden])'); await p.waitForSelector('#acct-profile', { state: 'visible' });
   ok(await p.isVisible('#acct-welcome') && await p.isVisible('#acct-profile'), 'new account: welcome + opens on the profile form');
-  await p.locator('#dash-nav .dash-link', { hasText: /^ภาพรวม$/ }).click(); await p.waitForSelector('.job-item');
+  await dashNav(p, /^ภาพรวม$/); await p.waitForSelector('.job-item');
   ok(await p.$$eval('.job-item .job-no', a => a.map(e => e.textContent).join(',')) === 'TR-2569-0007,TR-2569-0004', 'job history newest first');
   ok((await p.textContent('.job-item .status-chip')).includes('ใบเสนอราคา'), 'status chip in Thai');
   ok(/2569/.test(await p.textContent('.job-dates')), 'Thai dates use พ.ศ.');
   ok(await p.evaluate(() => /^[0-9a-f]{64}$/.test(localStorage.getItem('tr_session'))), 'session saved');
-  await p.locator('#dash-nav .dash-link', { hasText: 'แก้ไขโปรไฟล์' }).click();
+  await dashNav(p, 'แก้ไขโปรไฟล์');
   await p.fill('#p-name', 'นิดา ใจดี'); await p.fill('#p-phone', '12'); await p.click('#acct-profile button[type=submit]');
   ok((await p.textContent('#p-phone-err')).includes('ไม่ถูกต้อง'), 'profile phone validation');
   await p.fill('#p-phone', '081 234 5678'); await p.fill('#p-line', '@nida'); await p.fill('#p-nameSpelling', 'nida jaidee'); await p.selectOption('#p-langPair', 'th-en');
@@ -44,12 +45,12 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.waitForFunction(() => (document.querySelector('.account-label') || {}).textContent && document.querySelector('.account-label').textContent.trim() === 'นิดา' &&
     (document.querySelector('#acct-hello') || {}).textContent && document.querySelector('#acct-hello').textContent.includes('นิดา'), null, { timeout: 15000 }).catch(() => {});
   ok((await p.textContent('#acct-hello')).includes('นิดา') && (await p.textContent('.account-label')).trim() === 'นิดา', 'greeting + header use first name');
-  await p.locator('#dash-nav .dash-link', { hasText: /^ภาพรวม$/ }).click(); await p.waitForSelector('.job-item');
+  await dashNav(p, /^ภาพรวม$/); await p.waitForSelector('.job-item');
   await p.screenshot({ path: out + '/acct-home1366.png', fullPage: true });
   await p.click('.lang-toggle [data-lang=en]'); await p.waitForFunction(() => document.documentElement.lang === 'en'); ok((await p.textContent('.job-item .status-chip')).includes('Quote sent') && /2026/.test(await p.textContent('.job-dates')), 'English status + dates');
   await p.click('.lang-toggle [data-lang=th]');
   // prefill
-  await p.click('#acct-home [data-goto=submit]');
+  await p.click('#dash-view [data-goto=submit]');
   await p.waitForFunction(() => document.querySelector('#f-name').value !== '' && document.querySelector('#f-langPair').value !== '' && document.querySelector('#f-nameSpelling').value !== '', null, { timeout: 15000 }).catch(() => {});
   ok(await p.inputValue('#f-name') === 'นิดา ใจดี' && await p.inputValue('#f-email') === 'nida@example.com' && await p.inputValue('#f-nameSpelling') === 'NIDA JAIDEE' && await p.inputValue('#f-langPair') === 'th-en', 'job form filled in from account');
   ok(await p.isVisible('#acct-prefill-done'), 'prefill notice');
@@ -65,7 +66,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   await p.fill('#a-email', 'nida@example.com'); await p.click('#acct-email-form button[type=submit]'); await p.waitForSelector('#acct-code-form:not([hidden])');
   await p.fill('#a-code', g.lastCode()); await p.click('#acct-code-form button[type=submit]'); await p.waitForSelector('.job-item');
   ok(await p.isHidden('#acct-welcome'), 'returning user: no welcome, opens on the overview');
-  await p.locator('#dash-nav .dash-link', { hasText: 'แก้ไขโปรไฟล์' }).click();
+  await dashNav(p, 'แก้ไขโปรไฟล์');
   await p.click('#a-delete'); ok(await p.isVisible('#acct-delete-confirm'), 'delete asks to confirm');
   await p.click('#a-delete-no'); ok(await p.isHidden('#acct-delete-confirm'), 'cancel delete');
   await p.click('#a-delete'); await p.click('#a-delete-yes'); await p.waitForSelector('#acct-signin:not([hidden])');

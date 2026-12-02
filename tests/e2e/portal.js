@@ -2,6 +2,7 @@ const { chromium } = require('../lib/browser');
 const { load } = require('../lib/mock');
 const out = require('../lib/paths').out(__filename);
 const g = load(require('../lib/paths').CODE_GS);
+const { dashNav } = require('../lib/dash');
 g.ctx.setup();
 const URL = 'https://script.google.com/macros/s/TEST/exec';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
@@ -52,7 +53,7 @@ const tokens = { customer: cust, staff, admin };
     return { ctx, p };
   }
   const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const click = (p, text) => p.locator('#dash-nav .dash-link', { hasText: text }).first().click();
+  const click = (p, text) => dashNav(p, text);
 
   for (const [w, h, scheme] of [[1366, 900, 'light'], [390, 844, 'dark'], [320, 640, 'light'], [768, 1024, 'dark']]) {
     const tag = w + scheme;
@@ -155,6 +156,16 @@ const tokens = { customer: cust, staff, admin };
     }
     await click(p, 'ผู้ใช้และบทบาท'); await p.waitForSelector('.dash-user');
     ok(await p.locator('.dash-user').count() >= 3, tag + ' users list');
+    // owner 2026-12-02: folding menu — the current page's group is open, the others closed; one group open at a time
+    const fold = () => p.evaluate(() => [...document.querySelectorAll('#dash-nav .dash-group-btn')].map(b => ({ name: b.textContent.trim(),
+      open: b.getAttribute('aria-expanded') === 'true', shown: !document.getElementById(b.getAttribute('aria-controls')).hidden, cur: b.parentNode.classList.contains('has-current') })));
+    let f = await fold();
+    ok(f.length >= 6 && f.filter(x => x.open).length === 1 && f.find(x => x.open).name === 'ผู้ดูแลระบบ' && f.find(x => x.open).cur && f.every(x => x.open === x.shown), tag + ' menu folds: only the current group open');
+    await p.locator('#dash-nav .dash-group-btn', { hasText: 'การเงิน' }).click(); f = await fold();
+    ok(f.filter(x => x.open).length === 1 && f.find(x => x.open).name === 'การเงิน' && f.find(x => x.name === 'ผู้ดูแลระบบ').cur && !f.find(x => x.name === 'ผู้ดูแลระบบ').shown, tag + ' opening a group closes the other; current group still marked');
+    await p.locator('#dash-nav .dash-group-btn', { hasText: 'การเงิน' }).click(); f = await fold();
+    ok(f.every(x => !x.open && !x.shown), tag + ' a group folds again on a second tap');
+    ok(await p.locator('#dash-nav .dash-group-btn .dash-ico svg').count() === f.length, tag + ' every group has an icon');
     if (w === 1366) {
       await p.locator('.dash-toolbar input[type=email]:not([inputmode])').fill('new@example.com');
       await p.locator('.dash-toolbar button', { hasText: 'เพิ่ม' }).click();

@@ -192,7 +192,7 @@
                                        { view: "a-reports", key: "report.admin" }] },
       { group: "dash.g.money", items: [{ view: "a-payments", key: "dash.payments" }, { view: "a-rewards", key: "dash.rewards" }] },
       { group: "tr.g.admin", items: [{ view: "a-translators", key: "tr.a.translators" }, { view: "a-payouts", key: "tr.a.payouts" }] },
-      { group: "acc.g.books", items: ACC_ITEMS },
+      { group: "acc.g.all", items: ACC_ITEMS },
       { group: "dash.g.account", items: [{ view: "settings", key: "dash.profile" }] }
     ],
     accountant: ACC_MENU,
@@ -202,35 +202,99 @@
   // Detail views highlight their list in the menu
   var PARENT = { "c-job": "c-orders", "s-job": "s-jobs", "a-job": "a-jobs" };
 
+  // Owner 2026-12-02: the sidebar grew long — groups fold like the header menu (one open at a time, the current
+  // page's group opens by itself), with icons, so groups and their pages are easy to tell apart.
+  var ICON_PATHS = {
+    grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+    work: "M4 8h16v11H4zM9 8V5h6v3M4 13h16",
+    upload: "M12 15V4M7 9l5-5 5 5M5 20h14",
+    list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+    card: "M3 6h18v12H3zM3 10h18M7 15h4",
+    shield: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z",
+    users: "M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+    book: "M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20v-5M8 7h8M8 11h6",
+    receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3",
+    sliders: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
+    user: "M20 21a8 8 0 0 0-16 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+    pen: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+    out: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+    chev: "M6 9l6 6 6-6"
+  };
+  var GROUP_ICON = { "dash.g.order": "upload", "dash.g.orders": "list", "dash.g.payment": "card", "dash.g.account": "user",
+                     "tr.g.translator": "pen", "dash.g.work": "work", "dash.g.admin": "shield", "dash.g.money": "card",
+                     "tr.g.admin": "users", "acc.g.all": "book", "acc.g.books": "book", "acc.g.tax": "receipt", "acc.g.pay": "card",
+                     "acc.g.settings": "sliders" };
+  var VIEW_ICON = { "c-overview": "grid", "a-overview": "grid", "acc-overview": "grid", "s-jobs": "work" };
+  function icon(name, cls) {
+    var sp = el("span", cls || "dash-ico");
+    sp.setAttribute("aria-hidden", "true");
+    sp.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + ICON_PATHS[name] + '"/></svg>';
+    return sp;
+  }
+
   function drawMenu() {
     var nav = $("#dash-nav");
     if (!nav) return;
     nav.textContent = "";
     var current = PARENT[state.view] || state.view;
-    function item(it) {
-      var li = el("li");
-      var b = button(t(it.key), "dash-link");
+    function isOn(it) {
+      return !it.go && it.view === current && (it.arg === undefined || it.arg === state.arg || it.view === "a-posts" ||
+        (PARENT[state.view] && it.arg === "open") || (PARENT[state.view] && it.arg === "all"));
+    }
+    function link(it, cls) {
+      var b = button("", cls);
+      if (cls !== "dash-link") b.appendChild(icon(VIEW_ICON[it.view] || "grid"));
+      b.appendChild(el("span", "dash-link-text", t(it.key)));
       if (it.go) b.setAttribute("data-goto", it.go);
       else {
-        var on = it.view === current && (it.arg === undefined || it.arg === state.arg || it.view === "a-posts" || (PARENT[state.view] && it.arg === "open") || (PARENT[state.view] && it.arg === "all"));
-        if (on) b.setAttribute("aria-current", "page");
+        if (isOn(it)) b.setAttribute("aria-current", "page");
         b.addEventListener("click", function () { show(it.view, it.arg); });
       }
-      li.appendChild(b);
-      return li;
+      return b;
     }
-    (MENUS[state.role] || []).forEach(function (m) {
-      var g = el("div", "dash-group");
-      if (m.group) g.appendChild(el("p", "dash-group-title", t(m.group)));
-      var ul = el("ul");
-      (m.items || [m]).forEach(function (it) { ul.appendChild(item(it)); });
+    var menu = MENUS[state.role] || [];
+    // open the current page's group whenever the page changes; the person can fold it again
+    var here = state.view + "|" + state.arg, curGroup = null;
+    menu.forEach(function (m) { if (m.group && m.items.some(isOn)) curGroup = m.group; });
+    if (state.navHere !== here) { state.navHere = here; state.navOpen = curGroup; }
+    var groups = [];
+    menu.forEach(function (m, i) {
+      if (!m.group) {   // a page on its own (overview, my jobs)
+        var top = el("div", "dash-group dash-solo");
+        top.appendChild(link(m, "dash-link dash-top"));
+        nav.appendChild(top);
+        return;
+      }
+      var g = el("div", "dash-group" + (m.group === curGroup ? " has-current" : ""));
+      var id = "dash-g-" + i, open = state.navOpen === m.group;
+      var hb = button("", "dash-group-btn");
+      hb.setAttribute("aria-expanded", open ? "true" : "false");
+      hb.setAttribute("aria-controls", id);
+      hb.appendChild(icon(GROUP_ICON[m.group] || "list"));
+      hb.appendChild(el("span", "dash-group-name", t(m.group)));
+      hb.appendChild(icon("chev", "dash-chev"));
+      var ul = el("ul", "dash-sub");
+      ul.id = id;
+      ul.hidden = !open;
+      m.items.forEach(function (it) { var li = el("li"); li.appendChild(link(it, "dash-link")); ul.appendChild(li); });
+      hb.addEventListener("click", function () {
+        var willOpen = hb.getAttribute("aria-expanded") !== "true";
+        groups.forEach(function (o) { o.btn.setAttribute("aria-expanded", "false"); o.ul.hidden = true; });
+        hb.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        ul.hidden = !willOpen;
+        state.navOpen = willOpen ? m.group : null;
+      });
+      groups.push({ btn: hb, ul: ul });
+      g.appendChild(hb);
       g.appendChild(ul);
       nav.appendChild(g);
     });
-    var out = el("div", "dash-group");
-    var ul = el("ul"), li = el("li");
-    li.appendChild(button(t("acct.logout"), "dash-link dash-logout", function () { var b = $("#a-logout"); if (b) b.click(); }));
-    ul.appendChild(li); out.appendChild(ul); nav.appendChild(out);
+    var out = el("div", "dash-group dash-solo dash-out");
+    var lo = button("", "dash-link dash-top dash-logout", function () { var b = $("#a-logout"); if (b) b.click(); });
+    lo.appendChild(icon("out"));
+    lo.appendChild(el("span", "dash-link-text", t("acct.logout")));
+    out.appendChild(lo);
+    nav.appendChild(out);
   }
 
   /* ---------- page frame ---------- */

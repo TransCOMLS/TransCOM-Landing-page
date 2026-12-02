@@ -4,6 +4,7 @@ const { chromium } = require('../lib/browser');
 const { load } = require('../lib/mock');
 const out = require('../lib/paths').out(__filename);
 const g = load(require('../lib/paths').CODE_GS);
+const { dashNav } = require('../lib/dash');
 g.ctx.setup();
 const URL = 'https://script.google.com/macros/s/TEST/exec';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
@@ -33,7 +34,7 @@ P({ action: 'adminSaveQuote', token: admin, jobNo, items: [{ text: 'ค่าแ
     return { ctx, p };
   }
   const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const nav = (p, text) => p.locator('#dash-nav .dash-link', { hasText: text }).first().click();
+  const nav = (p, text) => dashNav(p, text);
   const field = (p, label) => p.locator('#dash-view .field', { hasText: label }).first();
 
   // ---- 1. customer applies on the website

@@ -2,6 +2,7 @@ const { chromium } = require('../lib/browser');
 const { load } = require('../lib/mock');
 const out = require('../lib/paths').out(__filename);
 const g = load(require('../lib/paths').CODE_GS); g.ctx.setup();
+const { dashNav } = require('../lib/dash');
 const URL = 'https://script.google.com/macros/s/TEST/exec';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const P = g.post;
@@ -54,7 +55,7 @@ P({ action: 'adminSavePost', token: admin, kind: 'promo', post: { active: true, 
   // signing out clears the copy
   delay = 0;
   await p.evaluate(() => App.showTab('account'));
-  await p.locator('#dash-nav .dash-link', { hasText: 'แก้ไขโปรไฟล์' }).click();
+  await dashNav(p, 'แก้ไขโปรไฟล์');
   await p.click('#a-logout');
   ok(await p.evaluate(() => !localStorage.getItem('tr_account')), 'sign out removes the kept account copy');
   ok(errs.length === 0, 'no console errors ' + JSON.stringify(errs));

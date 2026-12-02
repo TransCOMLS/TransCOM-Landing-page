@@ -2,6 +2,7 @@ const { chromium } = require('../lib/browser');
 const { load } = require('../lib/mock');
 const out = require('../lib/paths').out(__filename);
 const g = load(require('../lib/paths').CODE_GS); g.ctx.setup();
+const { dashNav } = require('../lib/dash');
 const URL = 'https://script.google.com/macros/s/TEST/exec';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const P = g.post;
@@ -31,7 +32,7 @@ const codeFor = to => /(\d{6})/.exec(g.mail.filter(m => m.to === to).pop().subje
   }
   async function signOut(p) {
     await p.evaluate(() => App.showTab('account'));
-    await p.locator('#dash-nav .dash-link', { hasText: /แก้ไขโปรไฟล์|Edit profile/ }).click();
+    await dashNav(p, /แก้ไขโปรไฟล์|Edit profile/);
     await p.click('#a-logout');
     await p.waitForSelector('#acct-signin:not([hidden])');
   }
@@ -46,7 +47,7 @@ const codeFor = to => /(\d{6})/.exec(g.mail.filter(m => m.to === to).pop().subje
     await codeSignIn(p, email);
     await p.waitForSelector('#acct-security', { state: 'visible' });
     ok(true, tag + ' new account opens on the profile page, with the security card');
-    await p.locator('#dash-nav .dash-link', { hasText: /^ภาพรวม$/ }).click();
+    await dashNav(p, /^ภาพรวม$/);
     await p.waitForSelector('.dash-nudge');
     ok((await p.textContent('.dash-nudge')).includes('ตั้งรหัสผ่านหรือเพิ่มอีเมลสำรอง'), tag + ' overview suggests a password / backup email');
     await p.locator('.dash-nudge button').click();
@@ -78,7 +79,7 @@ const codeFor = to => /(\d{6})/.exec(g.mail.filter(m => m.to === to).pop().subje
     await p.screenshot({ path: `${out}/security-${tag}.png`, fullPage: true });
     ok(await overflow(p) <= 0, tag + ' settings: no horizontal scroll');
     // nudge gone
-    await p.locator('#dash-nav .dash-link', { hasText: /^ภาพรวม$/ }).click();
+    await dashNav(p, /^ภาพรวม$/);
     await p.waitForSelector('#dash-view .dash-stats');
     ok(!(await p.$('.dash-nudge')), tag + ' overview: suggestion gone once set up');
     // ---- sign out, sign in with password
@@ -100,7 +101,7 @@ const codeFor = to => /(\d{6})/.exec(g.mail.filter(m => m.to === to).pop().subje
     await p.waitForSelector('#acct-home:not([hidden])');
     ok(true, tag + ' signed in with the password');
     // not fresh → current password needed to change
-    await p.locator('#dash-nav .dash-link', { hasText: 'แก้ไขโปรไฟล์' }).click();
+    await dashNav(p, 'แก้ไขโปรไฟล์');
     ok(await p.isVisible('#sec-cur-field'), tag + ' after a password sign-in, changing needs the current password');
     await p.fill('#sec-cur', 'nope12345'); await p.fill('#sec-new', 'Another2569'); await p.fill('#sec-new2', 'Another2569'); await p.click('#sec-pw-save');
     await p.waitForSelector('#sec-cur-err:not([hidden])');
@@ -143,7 +144,7 @@ const codeFor = to => /(\d{6})/.exec(g.mail.filter(m => m.to === to).pop().subje
     // ---- sign in with the backup email (emailed code)
     await p.click('#a-mode');
     await codeSignIn(p, backup);
-    await p.locator('#dash-nav .dash-link', { hasText: 'แก้ไขโปรไฟล์' }).click();
+    await dashNav(p, 'แก้ไขโปรไฟล์');
     ok((await p.inputValue('#p-email')) === email, tag + ' code to the backup email opens the same account');
     ok(p.errs.length === 0, tag + ' no console errors ' + JSON.stringify(p.errs));
     await ctx.close();
@@ -160,7 +161,7 @@ const codeFor = to => /(\d{6})/.exec(g.mail.filter(m => m.to === to).pop().subje
   ({ ctx, p } = await open(1366, 900, 'light'));
   await p.waitForSelector('#acct-signin:not([hidden])');
   await codeSignIn(p, 'owner@example.com');
-  await p.locator('#dash-nav .dash-link', { hasText: 'ผู้ใช้และบทบาท' }).click();
+  await dashNav(p, 'ผู้ใช้และบทบาท');
   await p.waitForSelector('.dash-user');
   const li = p.locator('.dash-user', { hasText: 'cust390@example.com' });
   ok((await li.textContent()).includes('มีรหัสผ่าน') && (await li.textContent()).includes('สำรอง: backup390@gmail.com'), 'admin sees password + backup state');
