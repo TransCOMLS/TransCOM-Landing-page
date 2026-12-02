@@ -149,6 +149,13 @@
     });
   }
 
+  // An organisation customer's logo (owner 2026-12-02). A person's own picture never reaches anyone else.
+  function logoImg(src, cls) {
+    var i = el("img", cls);
+    i.src = src; i.alt = t("avatar.logoAlt"); i.width = 40; i.height = 40; i.loading = "lazy";
+    return i;
+  }
+
   function sizeText(n) {
     if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
     return Math.max(1, Math.round(n / 1024)) + " KB";
@@ -1265,6 +1272,7 @@
       var top = el("div", "job-top");
       top.appendChild(el("span", "job-no", j.jobNo));
       top.appendChild(statusChip(j.status));
+      if (j.customerLogo) { var jno = top.querySelector(".job-no"); jno.insertBefore(logoImg(j.customerLogo, "job-logo"), jno.firstChild); }   // organisation customers only
       c.appendChild(top);
       c.appendChild(details([
         ["form.category", catName(j.category)], ["form.langPair", pairName(j.langPair)],
@@ -2076,6 +2084,7 @@
       var top = el("div", "job-top");
       top.appendChild(el("span", "job-no", j.jobNo));
       top.appendChild(statusChip(j.status));
+      if (j.customerLogo) { var jno = top.querySelector(".job-no"); jno.insertBefore(logoImg(j.customerLogo, "job-logo"), jno.firstChild); }   // organisation customers only
       m.appendChild(top);
       var s = steps(j.status);
       if (s) m.appendChild(s);
@@ -2187,7 +2196,9 @@
       list.forEach(function (u) {
         var li = el("li", "dash-user");
         var who = el("div", "dash-user-who");
-        who.appendChild(el("span", "dash-user-name", u.name || u.email));
+        var uname = el("span", "dash-user-name", u.name || u.email);
+        if (u.logo) uname.insertBefore(logoImg(u.logo, "dash-user-logo"), uname.firstChild);   // organisation customers only (Code.gs adminUsers)
+        who.appendChild(uname);
         who.appendChild(el("span", "dash-user-meta", (u.name ? u.email + " · " : "") + t("dash.jobsN", { n: u.jobs }) + (u.lastLoginAt ? " · " + t("dash.lastLogin", { date: day(u.lastLoginAt) }) : "")));
         var sec = [];
         if (u.hasPassword) sec.push(t("dash.hasPw"));
@@ -2830,7 +2841,12 @@
     if (!d.signedIn || !d.profile) { state.role = null; state.view = null; state.tr = null; return; }
     var role = d.profile.role || "customer";
     var me = $("#dash-avatar");
-    if (me) me.textContent = ((d.profile.name || d.profile.email || "?").trim().replace(/^[\u0e40-\u0e44]+/, "").charAt(0) || "?").toUpperCase();   // skip Thai leading vowels เ แ โ ใ ไ
+    if (me) {
+      me.textContent = "";
+      me.classList.toggle("has-img", !!d.profile.avatar);
+      if (d.profile.avatar) { var pic = el("img"); pic.src = d.profile.avatar; pic.alt = ""; me.appendChild(pic); }   // only the person themself gets their picture
+      else me.textContent = ((d.profile.name || d.profile.email || "?").trim().replace(/^[\u0e40-\u0e44]+/, "").charAt(0) || "?").toUpperCase();   // skip Thai leading vowels เ แ โ ใ ไ
+    }
     var r = $("#dash-role");
     if (r) r.textContent = t("dash.role." + role) + (role === "customer" && d.profile.customerType && d.profile.customerType !== "general" ? " · " + t("dash.type." + d.profile.customerType) : "");
     var del = $("#a-delete");

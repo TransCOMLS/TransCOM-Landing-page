@@ -131,7 +131,7 @@ var SHEETS = { users: 'Users', jobs: 'Jobs', sessions: '_sessions', promotions: 
               quotes: 'Quotes', payments: 'Payments', rewards: 'Rewards', redemptions: 'Redemptions',
               translators: 'Translators', payouts: 'Payouts',
               ledger: 'Ledger', accCats: 'AccountCategories', accLog: 'AccountLog',
-              errors: 'ErrorLog', reports: 'Reports' };
+              errors: 'ErrorLog', reports: 'Reports', avatars: '_avatars' };
 
 // Column headers (Thai, for the owner) and the keys the code uses.
 // Columns are found by header text, so the owner may reorder them.
@@ -151,6 +151,13 @@ var USER_COLS = [
   ['passwordSetAt', 'ตั้งรหัสผ่านเมื่อ'],
   ['backupEmail', 'อีเมลสำรอง']          // verified with a code; can receive sign-in codes
 ];
+
+// Profile pictures (owner 2026-12-02): own hidden sheet, so the Users sheet — read on nearly every request — stays light.
+// Column order is fixed (email, picture): avatarOf_ reads one cell. Everyone may set one; only they see it, except
+// organisation customers (customer type องค์กร/บริษัท, เอเจนซี่/ตัวแทน), whose picture (a logo) the team sees too.
+var AVATAR_COLS = [['email', 'อีเมล'], ['avatar', 'รูปโปรไฟล์ / โลโก้ (ข้อมูลภาพ — ห้ามแก้)'], ['updatedAt', 'อัปเดตเมื่อ']];
+var AVATAR_MAX = 40000;          // characters of the data: URL (a Sheets cell holds 50,000); the site sends ~10–20K
+var ORG_TYPES = ['corporate', 'agency'];
 
 // Phase 5: roles. Admin sets them on the website (or in the "บทบาท" column).
 // The provider email, the script owner and Script Property ADMIN_EMAILS are always admins.
@@ -403,6 +410,7 @@ var ACTIONS = {
   verifyBackupCode: verifyBackupCode_,
   removeBackupEmail: removeBackupEmail_,
   updateProfile: updateProfile_,
+  setAvatar: setAvatar_,
   logout: logout_,
   deleteAccount: deleteAccount_,
   getContent: getContent_,
@@ -626,6 +634,7 @@ function deleteAccount_(req) {
   withLock_(function () {
     var users = table_(SHEETS.users, USER_COLS);
     deleteRows_(users, function (r) { return email_(r.email, true) === email; });
+    dropAvatar_(email);
     dropSessions_(function (r) { return r.email === email; });
     forgetRole_(email);
   });
@@ -915,7 +924,7 @@ function adminChangeEmail_(req) {
       var uses = table_(SHEETS.couponUses, COUPON_USE_COLS);
       uses.rows.forEach(function (r) { if (email_(r.email, true) === from) updateRow_(uses, r, { email: to }); });
     }
-    [[SHEETS.payments, PAY_COLS], [SHEETS.redemptions, REDEEM_COLS]].forEach(function (d) {
+    [[SHEETS.payments, PAY_COLS], [SHEETS.redemptions, REDEEM_COLS], [SHEETS.avatars, AVATAR_COLS]].forEach(function (d) {
       if (!ss_().getSheetByName(d[0])) return;
       var t = table_(d[0], d[1]);
       t.rows.forEach(function (r) { if (email_(r.email, true) === from) updateRow_(t, r, { email: to }); });
@@ -972,8 +981,61 @@ function profile_(u) {
     langPair: String(u.langPair || ''),
     lang: u.lang === 'en' ? 'en' : 'th',
     hasPassword: !!String(u.passwordHash || ''),
-    backupEmail: String(u.backupEmail || '')
+    backupEmail: String(u.backupEmail || ''),
+    avatar: avatarOf_(email)          // only ever returned to the person themself (and organisations' logos to the team)
   };
+}
+
+/* ---------- profile picture (owner 2026-12-02) ---------- */
+function avatarOf_(email) {
+  var sh = ss_().getSheetByName(SHEETS.avatars);
+  if (!email || !sh || sh.getLastRow() < 2) return '';
+  var emails = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < emails.length; i++) {
+    if (email_(emails[i][0], true) === email) return String(sh.getRange(i + 2, 2, 1, 1).getValues()[0][0] || '');
+  }
+  return '';
+}
+function isOrg_(u) { return !!u && ORG_TYPES.indexOf(typeCode_(u.customerType)) > -1 && roleOf_(email_(u.email, true), u) === 'customer'; }
+// The team sees a customer's picture only when the customer is an organisation (it is their logo)
+function orgLogo_(email) {
+  var u = find_(table_(SHEETS.users, USER_COLS), 'email', email);
+  return isOrg_(u) ? avatarOf_(email) : '';
+}
+function cleanAvatar_(v) {
+  var s = String(v == null ? '' : v);
+  if (!s) return '';
+  var m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+\/]+={0,2})$/.exec(s);
+  if (!m || s.length > AVATAR_MAX) fail_('bad_file');
+  var b;
+  try { b = Utilities.base64Decode(m[2]); } catch (e) { fail_('bad_file'); }
+  var x = function (i) { return (b[i] + 256) % 256; };
+  var ok = m[1] === 'jpeg' ? (x(0) === 0xFF && x(1) === 0xD8 && x(2) === 0xFF)
+         : m[1] === 'png' ? (x(0) === 0x89 && x(1) === 0x50 && x(2) === 0x4E && x(3) === 0x47)
+         : (x(0) === 0x52 && x(1) === 0x49 && x(2) === 0x46 && x(3) === 0x46 && x(8) === 0x57 && x(9) === 0x45 && x(10) === 0x42 && x(11) === 0x50);
+  if (!ok) fail_('bad_file');
+  return s;
+}
+// Set (avatar = data: URL, already cropped and shrunk by the site) or remove (avatar = '')
+function setAvatar_(req) {
+  var email = auth_(req.token);
+  var data = cleanAvatar_(req.avatar);
+  withLock_(function () {
+    var t = table_(SHEETS.avatars, AVATAR_COLS);
+    if (!data) { deleteRows_(t, function (r) { return email_(r.email, true) === email; }); return; }
+    var row = find_(t, 'email', email);
+    if (row) updateRow_(t, row, { avatar: data, updatedAt: new Date() });
+    else appendRow_(t, { email: email, avatar: data, updatedAt: new Date() });
+    if (!t.sheet.isSheetHidden()) t.sheet.hideSheet();
+  });
+  var user = find_(table_(SHEETS.users, USER_COLS), 'email', email);
+  if (!user) fail_('session_expired');
+  return { ok: true, profile: profile_(user) };
+}
+function dropAvatar_(email) {
+  if (!ss_().getSheetByName(SHEETS.avatars)) return;
+  var t = table_(SHEETS.avatars, AVATAR_COLS);
+  deleteRows_(t, function (r) { return email_(r.email, true) === email; });
 }
 
 function jobsFor_(email) {
@@ -1276,7 +1338,9 @@ function staffJob_(req) {
   var me = needTranslator_(req);
   var r = jobRow_(table_(SHEETS.jobs, JOB_COLS), req.jobNo);
   if (me.role !== 'admin' && email_(r.assignee, true) !== me.email) fail_('not_found');
-  return { ok: true, job: staffView_(r, ss_().getSpreadsheetTimeZone(), me) };
+  var job = staffView_(r, ss_().getSpreadsheetTimeZone(), me);
+  job.customerLogo = orgLogo_(email_(r.email, true));     // organisations only; a person's picture stays private
+  return { ok: true, job: job };
 }
 
 function canWork_(me, r) {
@@ -1459,6 +1523,7 @@ function adminJob_(req) {
   j.bill = billOf_(r);
   var u = find_(table_(SHEETS.users, USER_COLS), 'email', email_(r.email, true));
   j.customerType = u ? typeCode_(u.customerType) : 'general';
+  j.customerLogo = isOrg_(u) ? avatarOf_(email_(r.email, true)) : '';
   j.money = moneyFor_(r);
   return { ok: true, job: j, staff: staffList_() };
 }
@@ -1569,13 +1634,16 @@ function adminUsers_(req) {
     counts[e] = (counts[e] || 0) + 1;
   });
   var tz = ss_().getSpreadsheetTimeZone();
+  var logos = {};
+  rowsIfSheet_(SHEETS.avatars, AVATAR_COLS).forEach(function (r) { if (r.email) logos[email_(r.email, true)] = String(r.avatar || ''); });
   var users = table_(SHEETS.users, USER_COLS).rows.filter(function (u) { return u.email; }).map(function (u) {
     var e = email_(u.email, true);
     return { email: e, name: String(u.name || ''), phone: phone_(u.phone), role: roleOf_(e, u),
              backupEmail: String(u.backupEmail || ''), hasPassword: !!String(u.passwordHash || ''),
              customerType: typeCode_(u.customerType), jobs: counts[e] || 0,
              createdAt: day_(u.createdAt, tz), lastLoginAt: day_(u.lastLoginAt, tz),
-             fixedAdmin: bootstrapAdmins_().indexOf(e) > -1 };
+             fixedAdmin: bootstrapAdmins_().indexOf(e) > -1,
+             logo: isOrg_(u) ? (logos[e] || '') : '' };     // individuals' pictures stay private
   });
   users.sort(function (a, b) { return (b.lastLoginAt || '').localeCompare(a.lastLoginAt || ''); });
   return { ok: true, users: users };

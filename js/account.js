@@ -152,6 +152,7 @@
       el.textContent = signedIn ? (firstName() || t("nav.account")) : (state.token ? t("nav.account") : t("acct.signIn"));
     });
     $all(".account-btn").forEach(function (b) { b.classList.toggle("is-signed-in", signedIn); });
+    renderAvatar(signedIn);
 
     if (signedIn) {
       var name = firstName();
@@ -237,6 +238,180 @@
   }
 
   var PROFILE_FIELDS = ["name", "line", "phone", "nameSpelling", "langPair"];
+
+  /* ---------- profile picture (owner 2026-12-02) ----------
+     Everyone may set one; only they see it. Organisation customers (customer type corporate / agency) use it for
+     their logo, which the shop's team sees on their jobs. The person picks the part to keep in a crop pop-up; the
+     result is a small square JPEG, so the server stores ~10–20 KB (Code.gs setAvatar). */
+  var AVATAR_PX = 192, AVATAR_MAX = 38000;
+  function isOrg(p) { return !!p && (p.role || "customer") === "customer" && (p.customerType === "corporate" || p.customerType === "agency"); }
+  function initial(p) { return ((p.name || p.email || "?").trim().replace(/^[\u0e40-\u0e44]+/, "").charAt(0) || "?").toUpperCase(); }   // skip Thai leading vowels
+  function renderAvatar(signedIn) {
+    var av = signedIn && state.profile.avatar || "";
+    $all(".account-btn").forEach(function (b) {
+      var img = b.querySelector(".account-avatar");
+      b.classList.toggle("has-avatar", !!av);
+      if (!img) return;
+      if (av) img.src = av; else img.removeAttribute("src");
+      img.hidden = !av;
+    });
+    var prev = $("#p-avatar-preview");
+    if (!prev || !signedIn) return;
+    var org = isOrg(state.profile);
+    prev.textContent = "";
+    prev.classList.toggle("is-logo", org);
+    if (av) { var i = document.createElement("img"); i.src = av; i.alt = ""; prev.appendChild(i); }
+    else prev.textContent = initial(state.profile);
+    // data-i18n follows the state, so a language switch and the busy-button helper keep the right wording
+    [["#p-avatar-label", org ? "avatar.titleOrg" : "avatar.title"], ["#p-avatar-hint", org ? "avatar.hintOrg" : "avatar.hint"],
+     ["#p-avatar-pick", av ? "avatar.change" : "avatar.choose"]].forEach(function (x) {
+      var e = $(x[0]); e.setAttribute("data-i18n", x[1]); if (!e.hasAttribute("aria-busy")) e.textContent = t(x[1]);
+    });
+    show($("#p-avatar-remove"), !!av);
+  }
+  // Crop step (owner 2026-12-02): the person chooses which part of the picture to keep — drag to move, slider /
+  // wheel / pinch / +− keys to zoom. People start filling the square; logos start whole (fitted on white).
+  function loadImage(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type)) { reject({ code: "bad_file" }); return; }
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { img._url = url; if (img.naturalWidth && img.naturalHeight) resolve(img); else { URL.revokeObjectURL(url); reject({ code: "bad_file" }); } };
+      img.onerror = function () { URL.revokeObjectURL(url); reject({ code: "bad_file" }); };
+      img.src = url;
+    });
+  }
+  var crop = null;
+  function buildCrop() {
+    var d = document.createElement("dialog");
+    d.className = "modal crop-modal"; d.id = "crop-dialog"; d.setAttribute("aria-labelledby", "crop-title");
+    d.innerHTML =
+      '<div class="modal-head"><h2 class="h3" id="crop-title"></h2></div>' +
+      '<div class="modal-body"><p class="note crop-hint" id="crop-hint"></p>' +
+      '<div class="crop-stage" id="crop-stage" tabindex="0" role="application" aria-describedby="crop-hint"><img alt="" draggable="false"><span class="crop-mask"></span></div>' +
+      '<div class="crop-zoom"><span aria-hidden="true">−</span><input type="range" id="crop-zoom" min="0" max="1000" value="0"><span aria-hidden="true">+</span></div></div>' +
+      '<div class="modal-foot crop-foot"><button type="button" class="btn btn-outline" id="crop-cancel"></button><button type="button" class="btn btn-primary" id="crop-use"></button></div>';
+    document.body.appendChild(d);
+    var st = { d: d, stage: d.querySelector("#crop-stage"), pic: d.querySelector("#crop-stage img"), zoom: d.querySelector("#crop-zoom"), done: null };
+    function view() { return st.stage.clientWidth || 280; }
+    function clamp() {
+      var V = view(), dw = st.w * st.s, dh = st.h * st.s;
+      st.x = dw >= V ? Math.min(0, Math.max(V - dw, st.x)) : Math.max(0, Math.min(V - dw, st.x));
+      st.y = dh >= V ? Math.min(0, Math.max(V - dh, st.y)) : Math.max(0, Math.min(V - dh, st.y));
+    }
+    function paint() {
+      clamp();
+      st.pic.style.width = (st.w * st.s) + "px"; st.pic.style.height = (st.h * st.s) + "px";
+      st.pic.style.transform = "translate(" + st.x + "px," + st.y + "px)";
+      st.zoom.value = Math.round((st.s - st.min) / (st.max - st.min || 1) * 1000);
+    }
+    function zoomTo(s, cx, cy) {   // keep the point under (cx, cy) still
+      var V = view(); if (cx == null) { cx = V / 2; cy = V / 2; }
+      s = Math.max(st.min, Math.min(st.max, s));
+      st.x = cx - (cx - st.x) * s / st.s; st.y = cy - (cy - st.y) * s / st.s; st.s = s; paint();
+    }
+    st.zoom.addEventListener("input", function () { zoomTo(st.min + (st.max - st.min) * st.zoom.value / 1000); });
+    var pts = {}, last = null, pinch = 0;
+    st.stage.addEventListener("pointerdown", function (e) { st.stage.setPointerCapture(e.pointerId); pts[e.pointerId] = { x: e.clientX, y: e.clientY }; last = { x: e.clientX, y: e.clientY }; e.preventDefault(); });
+    st.stage.addEventListener("pointermove", function (e) {
+      if (!pts[e.pointerId]) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pts);
+      if (ids.length >= 2) {
+        var a = pts[ids[0]], b = pts[ids[1]], dist = Math.hypot(a.x - b.x, a.y - b.y), r = st.stage.getBoundingClientRect();
+        if (pinch) zoomTo(st.s * dist / pinch, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+        pinch = dist; return;
+      }
+      st.x += e.clientX - last.x; st.y += e.clientY - last.y; last = { x: e.clientX, y: e.clientY }; paint();
+    });
+    function up(e) { delete pts[e.pointerId]; pinch = 0; var ids = Object.keys(pts); last = ids.length ? pts[ids[0]] : null; }
+    st.stage.addEventListener("pointerup", up); st.stage.addEventListener("pointercancel", up);
+    st.stage.addEventListener("wheel", function (e) { e.preventDefault(); var r = st.stage.getBoundingClientRect(); zoomTo(st.s * (e.deltaY < 0 ? 1.08 : 1 / 1.08), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    st.stage.addEventListener("keydown", function (e) {
+      var k = e.key, step = e.shiftKey ? 30 : 8;
+      if (k === "ArrowLeft") st.x += step; else if (k === "ArrowRight") st.x -= step;
+      else if (k === "ArrowUp") st.y += step; else if (k === "ArrowDown") st.y -= step;
+      else if (k === "+" || k === "=") { zoomTo(st.s * 1.1); return e.preventDefault(); }
+      else if (k === "-" || k === "_") { zoomTo(st.s / 1.1); return e.preventDefault(); }
+      else return;
+      e.preventDefault(); paint();
+    });
+    function finish(val) {
+      var cb = st.done; st.done = null; App.closeDialog(d);
+      if (st.img && st.img._url) { var u = st.img._url; st.img._url = null; setTimeout(function () { URL.revokeObjectURL(u); }, 400); }   // after the fade
+      if (cb) cb(val);
+    }
+    d.querySelector("#crop-cancel").addEventListener("click", function () { finish(null); });
+    d.querySelector("#crop-use").addEventListener("click", function () {
+      var V = view(), k = AVATAR_PX / V, c = document.createElement("canvas");
+      c.width = c.height = AVATAR_PX;
+      var g = c.getContext("2d");
+      g.fillStyle = "#ffffff"; g.fillRect(0, 0, AVATAR_PX, AVATAR_PX);
+      g.imageSmoothingQuality = "high";
+      g.drawImage(st.img, st.x * k, st.y * k, st.w * st.s * k, st.h * st.s * k);
+      var q = [0.86, 0.75, 0.62, 0.5], out = "";
+      for (var n = 0; n < q.length; n++) { out = c.toDataURL("image/jpeg", q[n]); if (out.length <= AVATAR_MAX) break; }
+      finish(out.length <= AVATAR_MAX ? out : "");
+    });
+    App.softClose(d);
+    d.addEventListener("close", function () { document.documentElement.classList.remove("modal-open"); if (st.done) finish(null); });
+    st.paint = paint;
+    return st;
+  }
+  // → a data: URL (192 px square JPEG), or null when cancelled
+  function cropAvatar(img, org) {
+    if (!crop) crop = buildCrop();
+    var st = crop;
+    st.d.querySelector("#crop-title").textContent = t(org ? "avatar.cropTitleOrg" : "avatar.cropTitle");
+    st.d.querySelector("#crop-hint").textContent = t("avatar.cropHint");
+    st.d.querySelector("#crop-cancel").textContent = t("avatar.cancel");
+    st.d.querySelector("#crop-use").textContent = t("avatar.use");
+    st.zoom.setAttribute("aria-label", t("avatar.zoom"));
+    st.stage.setAttribute("aria-label", t("avatar.cropArea"));
+    st.stage.classList.toggle("is-logo", !!org);
+    st.img = img; st.pic.src = img.src; st.w = img.naturalWidth; st.h = img.naturalHeight;
+    App.openDialog(st.d);
+    var V = st.stage.clientWidth || 280;
+    var cover = Math.max(V / st.w, V / st.h), contain = Math.min(V / st.w, V / st.h);
+    st.min = contain; st.max = Math.max(cover * 4, contain * 4);
+    st.s = org ? contain : cover;
+    st.x = (V - st.w * st.s) / 2; st.y = (V - st.h * st.s) / 2;
+    st.paint();
+    setTimeout(function () { st.stage.focus(); }, 60);
+    return new Promise(function (resolve) { st.done = resolve; });
+  }
+  function saveAvatar(data, okKey) {
+    var status = $("#p-avatar-status"), pick = $("#p-avatar-pick"), rm = $("#p-avatar-remove");
+    busy(pick, true); rm.disabled = true;
+    App.showStatus(status, "", t("avatar.saving"));
+    return api("setAvatar", { token: state.token, avatar: data })
+      .then(function (res) {
+        state.profile = res.profile;
+        render();
+        App.showStatus(status, "success", t(okKey));
+      }, function (err) {
+        if (err && err.code === "bad_file") App.showStatus(status, "error", t("avatar.err.file"));
+        else handleAuthError(err, status);
+      })
+      .then(function () { busy(pick, false); rm.disabled = false; renderAvatar(!!(state.token && state.profile)); });
+  }
+  function initAvatar() {
+    var file = $("#p-avatar-file");
+    if (!file) return;
+    $("#p-avatar-pick").addEventListener("click", function () { file.click(); });
+    file.addEventListener("change", function () {
+      var f = file.files && file.files[0];
+      file.value = "";
+      if (!f) return;
+      loadImage(f).then(function (img) { return cropAvatar(img, isOrg(state.profile)); })
+        .then(function (data) {
+          if (data === null) return;                     // cancelled
+          if (!data) throw { code: "bad_file" };
+          return saveAvatar(data, "avatar.saved");
+        })
+        .catch(function () { App.showStatus($("#p-avatar-status"), "error", t("avatar.err.file")); });
+    });
+    $("#p-avatar-remove").addEventListener("click", function () { saveAvatar("", "avatar.removed").then(function () { $("#p-avatar-pick").focus(); }); });
+  }
 
   function fillProfileForm() {
     var p = state.profile;
@@ -545,6 +720,7 @@
   function initHome() {
     var form = $("#acct-profile");
     if (!form) return;
+    initAvatar();
     var status = $("#acct-profile-status");
 
     form.addEventListener("submit", function (e) {

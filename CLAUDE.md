@@ -407,6 +407,15 @@ provider manages all jobs from one Google Sheet, with no paid server.
         months send nothing). portal.js `roundsCard`. **When the owner sends a `transcom-bugs-B-….zip`: unzip, fix every item as one
         update, add tests, then tell the owner to mark the round fixed.**
       Tests: unit/reports.js, e2e/report.js.
+- [x] Profile pictures (owner 2026-12-02): everyone may set one in the profile form (account.js `initAvatar`). The person picks the
+      part to keep in a crop pop-up (`cropAvatar`, `#crop-dialog`: drag, slider / wheel / pinch / arrow + − keys; circle guide for people,
+      rounded square for logos; photos start filling the square, logos start whole on white), saved as a 192 px JPEG (≤ 38 K chars). Only the person sees their own
+      picture (header `.account-avatar`, sidebar `#dash-avatar`, profile preview) — **except organisation customers** (customer type
+      corporate / agency, `ORG_TYPES`), whose picture is their logo and the team sees it: admin users list (`logo`), admin and staff
+      job pages (`customerLogo`). Customers never see anyone else's picture. Code.gs: hidden sheet `_avatars` (`AVATAR_COLS`, fixed
+      order email / picture, made on first use — no setup() needed) so the Users sheet stays light; `avatarOf_` reads one cell;
+      `setAvatar` (`cleanAvatar_`: data: URL of jpeg/png/webp, magic bytes checked, ≤ `AVATAR_MAX`); removed with deleteAccount,
+      moved by adminChangeEmail. Tests: unit/avatar.js, e2e/avatar.js.
 - [x] Letterhead (owner 2026-11-19): `docPdf_(html, name)` = HTML → Google Doc (Drive API import with `ScriptApp.getOAuthToken()`) →
       `letterhead_` (A4, logo `img/letterhead-logo.png` fetched from the live site, shop name + contacts, navy/blue bar, footer with
       RECEIPT_ADDRESS + RECEIPT_TAX_ID, Sarabun everywhere) → PDF, temp Doc trashed; plain HTML→PDF if anything fails. Used for the translator
@@ -437,7 +446,7 @@ The owner asked to stop after each phase and show the result before continuing.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 38 suites, ~1,253 checks (2026-12-02). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 40 suites, ~1,300 checks (2026-12-02). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.
