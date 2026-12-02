@@ -69,9 +69,14 @@ const h1 = p => p.evaluate(() => document.querySelector('#home h1').textContent.
   // 6. Fonts self-hosted and used; dark theme logo
   ({ ctx, p, reqs, errs } = await page(b, { init: () => { try { localStorage.setItem('tr_theme', 'dark'); } catch (e) {} } }));
   await p.goto(base, { waitUntil: 'load' }); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(300);
-  ok(await p.evaluate(() => document.fonts.check('700 20px Sarabun', 'ก') && [...document.fonts].some(f => f.family.replace(/"/g, '') === 'Sarabun' && f.status === 'loaded')), 'Sarabun loaded from the site');
+  // owner 2026-12-01: site font Ekkamai Vibe; financial / tax documents stay in Sarabun
+  ok(await p.evaluate(() => /^"?Ekkamai Vibe/.test(getComputedStyle(document.body).fontFamily) && [...document.fonts].some(f => f.family.replace(/"/g, '') === 'Ekkamai Vibe' && f.weight === '400' && f.status === 'loaded')), 'Ekkamai Vibe is the page font, loaded from the site');
+  ok(reqs.some(u => /css\/fonts\/ekkamai-vibe-(regular|bold)\.woff2/.test(u)) && !reqs.some(u => /css\/fonts\/sarabun-\d+-thai\.woff2/.test(u)), 'Ekkamai files requested; Sarabun Thai not needed on a normal page');
+  ok(await p.evaluate(() => { const d = document.createElement('div'); d.className = 'receipt'; document.body.appendChild(d);
+    const ok1 = /^"?Sarabun/.test(getComputedStyle(d).fontFamily); d.className = 'print-sheet'; const ok2 = /^"?Sarabun/.test(getComputedStyle(d).fontFamily); d.remove(); return ok1 && ok2; }), 'Receipts, quotations and 50 ทวิ use Sarabun');
+  ok(await p.evaluate(async () => { await document.fonts.load('700 20px Sarabun', 'ก'); return document.fonts.check('700 20px Sarabun', 'ก'); }), 'Sarabun still self-hosted for documents');
+  ok(await p.evaluate(() => { const r = [...document.fonts].find(f => f.family.replace(/"/g, '') === 'Ekkamai Vibe').unicodeRange; return !/U\+A[0-9A-F]|U\+E45|U\+0?0A0/i.test(r) && /U\+E01-E3A/i.test(r.replace(/U\+0/g, 'U+')); }), 'Ekkamai limited to the characters it draws (× © é ๅ fall back to Sarabun)');
   ok(!reqs.some(u => /fonts\.(googleapis|gstatic)/.test(u)), 'No Google Fonts requests');
-  ok(reqs.some(u => /css\/fonts\/sarabun-\d+-thai\.woff2/.test(u)), 'Thai font files requested from /css/fonts');
   ok(reqs.some(u => /logo-white\.svg/.test(u)) && !reqs.some(u => /\/img\/logo\.svg/.test(u)), 'Dark theme: only the white logo is fetched');
   ok(await p.evaluate(() => { const i = document.querySelector('.brand-logo.logo-on-dark'); return i.complete && i.naturalWidth > 0 && getComputedStyle(i).display !== 'none'; }), 'Dark header logo visible');
   ok(errs.length === 0, 'no page errors'); await ctx.close();

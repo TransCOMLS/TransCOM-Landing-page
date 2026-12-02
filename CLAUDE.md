@@ -12,10 +12,16 @@ provider manages all jobs from one Google Sheet, with no paid server.
   (DNS at Cloudflare, "DNS only"). Google Sites embedding was dropped on 2026-11-06 so the
   address bar follows the `#hash` page; the code still works inside an iframe.
 - Backend: Google Apps Script Web App (doPost/doGet) + Google Sheet + Google Drive.
-- Font: "Sarabun" — the web version of TH Sarabun New, the owner's chosen Thai font — with a sans-serif
-  fallback stack. Do not switch to other display fonts. Self-hosted since 2026-11-11 (speed pass): the exact
-  woff2 files and unicode ranges Google Fonts serves (400/600/700 × thai, latin, latin-ext, vietnamese) in
-  `css/fonts/` with `OFL.txt`; the `@font-face` rules sit at the top of `css/style.css`. No Google Fonts link.
+- Fonts (owner 2026-12-01): the site uses **Ekkamai Vibe** (Ekkamai Foundry, free 1.001, SIL OFL 1.1 with Reserved Font Name
+  "Ekkamai Vibe"; licence `css/fonts/OFL-EkkamaiVibe.txt`). WOFF2 converted from the TTFs with nothing else changed (its README
+  allows WOFF2 — do not subset or rename). Its Bold is barely heavier than Regular, so Bold serves weight 600 and Heavy serves 700.
+  It uses an old Thai encoding: U+00A0–00FF (× © · é …) show Thai shapes and ฤๅ / ๎ / ๚ / ๛ / U+0E3B–0E3E are blank, so the
+  `unicode-range` keeps it to ASCII, Thai minus those, and – — ‘ ’ “ ” • …; anything else falls back to Sarabun.
+  **Financial and tax documents stay in "Sarabun"** (the web version of TH Sarabun New): `--font-doc` on `.receipt` (receipt,
+  quotation, 50 ทวิ) and `.print-sheet`; the certification stamp (stamp.js) and server-made PDFs / emails also use Sarabun.
+  Sarabun is self-hosted (the exact woff2 files and unicode ranges Google Fonts serves, 400/600/700 × thai, latin, latin-ext,
+  vietnamese, `OFL.txt`) and only downloads where it is used. Both sets of `@font-face` rules sit at the top of `css/style.css`.
+  No Google Fonts link. The Ekkamai New zip the owner sent first was not used: its free licence covers one weight only.
 
 ## Files
 - `index.html` — CSS/JS links carry `?v=<date+letter>` (cache-busting: GitHub Pages lets browsers keep
@@ -418,7 +424,7 @@ The owner asked to stop after each phase and show the result before continuing.
 - 2026-11-11 pass (owner: features and look must not change): every page's text comes from i18n via JS, so the
   biggest gain was a smaller i18n on the critical path (English split off). Header logos are `loading="lazy"`
   and the theme script in `<head>` preloads only the one the theme shows; the news avatar is lazy; Sarabun is
-  self-hosted (no connections to 2 Google hosts before first paint). Measured on a GitHub-Pages-like local
+  self-hosted (no connections to 2 Google hosts before first paint); since 2026-12-01 the page font is Ekkamai Vibe (3 × ~26 KB). Measured on a GitHub-Pages-like local
   server (gzip), phone profile (slow 4G 1.6 Mbps/150 ms, 4× CPU), median of 5: home LCP 2.07 → 1.31 s, load
   2.44 → 1.56 s, 265 → 215 KB; desktop LCP 0.46 → 0.32 s. 120 screenshots (15 pages × light/dark × th/en ×
   1366/390) pixel-identical before/after. Tried and rejected: svgo on the logos (a few edge pixels change),
@@ -437,7 +443,7 @@ tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys m
 The owner keeps a matching preview copy on claude.ai: https://claude.ai/artifact/WrtJLSJG77T717XyWkqMrF
 After each phase, republish it with the Artifact tool, passing that URL as `url` (read it first).
 Publish `index.html` with its `<!DOCTYPE>`, `<html>`, `<head>`/`<body>` tags and the charset/viewport
-metas removed (title, the stylesheet link and the theme script stay), plus `css/style.css`, the 12
-`css/fonts/*.woff2` files, the `js/*.js` files (config, i18n, i18n-en, terms, app, account, submit, track, verify,
+metas removed (title, the stylesheet link and the theme script stay), plus `css/style.css`, the 15
+`css/fonts/*.woff2` files (12 Sarabun + 3 Ekkamai Vibe), the `js/*.js` files (config, i18n, i18n-en, terms, app, account, submit, track, verify,
 pay, portal, accounting, report, home, qr, stamp, translator-docs, vendor/pdf-lib.min.js) and `img/seal.png` and the two `img/*.svg` logos under the same paths via `files`. Add `.site-header { top: env(safe-area-inset-top, 0px); }`
 inline for that copy only.
