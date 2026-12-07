@@ -108,6 +108,19 @@ var CONFIG = {
     whtIncomeText: 'ค่าจ้างทำของ (ค่าแปลเอกสาร)',
     evidenceMB: 10,          // per file
     evidenceFiles: 5         // per entry
+  },
+  // System health card on the admin overview (owner 2026-12-07): [warn, bad] thresholds. Reaching "bad" often =
+  // time to plan the move off Apps Script (README "สุขภาพระบบ").
+  health: {
+    mailLeft:   [50, 20],          // emails left today (lower is worse)
+    jobsRows:   [5000, 10000],     // rows in the Jobs sheet
+    cellsPct:   [50, 80],          // % of the 10 million cells a spreadsheet may hold
+    avgMs:      [2000, 4000],      // average server time per request over 7 days
+    slowPct:    [5, 15],           // % of requests over slowMs
+    errors:     [5, 20],           // system errors (ErrorLog) in 7 days
+    limits:     [1, 5],            // of those, Google limit errors (time, quota, "too many times")
+    busy:       [1, 10],           // requests refused because the system was busy (lock wait)
+    slowMs: 5000
   }
 };
 
@@ -382,7 +395,7 @@ function doGet(e) {
 function doPost(e) {
   var out;
   if (e && e.parameter && e.parameter.hook) return json_(beamHook_(e));   // Beam webhook (Phase 6)
-  var req = {};
+  var req = {}, t0 = Date.now();   // timed for the health card (perfNote_)
   try {
     req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var action = ACTIONS[req.action];
@@ -394,6 +407,7 @@ function doPost(e) {
       out = { ok: false, error: 'server', ref: logError_(req && req.action, err) };
     } else out = { ok: false, error: err.code };
   }
+  perfNote_(req && req.action, Date.now() - t0, out && out.error === 'busy');
   return json_(out);
 }
 
@@ -1469,7 +1483,7 @@ function adminOverview_(req) {
   });
   return { ok: true, counts: counts, open: open, dueSoon: dueSoon, overdue: overdue,
            cancelRequests: cancelRequests, ready: ready, unassigned: unassigned, months: months,
-           visits: visitStats_(), mailQuota: mailQuota_(), money: moneyStats_(),
+           visits: visitStats_(), mailQuota: mailQuota_(), money: moneyStats_(), health: healthStats_(),
            reportsNew: rowsIfSheet_(SHEETS.reports, REPORT_COLS).filter(function (r) { return r.id && codeOf_(REPORT_STATUSES, r.status, 'new') === 'new'; }).length };
 }
 
@@ -5966,4 +5980,103 @@ function hash_(s) {
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+
+/* ---------- system health (owner 2026-12-07) ----------
+ * doPost notes each request's server time in CacheService (`perf:<day>`, JSON {n, ms, slow, busy, max}); every
+ * 10th request copies it to Script Property PERF_<day> so a cache eviction loses little. Uploads and exports are
+ * left out: they are slow by nature. healthStats_() turns 7 days of that, the e-mail quota, sheet size and ErrorLog
+ * into rows with a level (ok / warn / bad) for the admin overview. */
+var PERF_SKIP = { uploadFile: 1, uploadTranslation: 1, adminUploadImage: 1, adminReportExport: 1, reportProblem: 1,
+                  adminReportFile: 1, jobFile: 1, accUploadEvidence: 1 };
+var CELL_LIMIT = 10000000;
+
+function perfNote_(action, ms, busy) {
+  try {
+    if (!action || PERF_SKIP[action]) return;
+    var day = Utilities.formatDate(new Date(), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+    var cache = CacheService.getScriptCache(), props = PropertiesService.getScriptProperties();
+    var key = 'perf:' + day, raw = cache.get(key), p;
+    if (raw) p = JSON.parse(raw);
+    else {
+      raw = props.getProperty('PERF_' + day);
+      p = raw ? JSON.parse(raw) : { n: 0, ms: 0, slow: 0, busy: 0, max: 0 };
+      if (!raw) {   // first request of the day: drop the day that just left the 7-day window
+        var old = Utilities.formatDate(addDays_(new Date(), -8), ss_().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+        if (props.deleteProperty) props.deleteProperty('PERF_' + old);
+      }
+    }
+    p.n++; p.ms += ms; p.max = Math.max(p.max || 0, ms);
+    if (ms > CONFIG.health.slowMs) p.slow++;
+    if (busy) p.busy++;
+    var txt = JSON.stringify(p);
+    cache.put(key, txt, 21600);
+    if (p.n % 10 === 1 || busy || ms > CONFIG.health.slowMs) props.setProperty('PERF_' + day, txt);
+  } catch (e) { /* measuring must never break a request */ }
+}
+
+function perfWeek_() {
+  var tz = ss_().getSpreadsheetTimeZone(), cache = CacheService.getScriptCache(), props = PropertiesService.getScriptProperties();
+  var sum = { n: 0, ms: 0, slow: 0, busy: 0, max: 0 };
+  for (var i = 0; i < 7; i++) {
+    var day = Utilities.formatDate(addDays_(new Date(), -i), tz, 'yyyy-MM-dd');
+    var raw = cache.get('perf:' + day) || props.getProperty('PERF_' + day);
+    if (!raw) continue;
+    try { var p = JSON.parse(raw); } catch (e) { continue; }
+    sum.n += p.n || 0; sum.ms += p.ms || 0; sum.slow += p.slow || 0; sum.busy += p.busy || 0;
+    sum.max = Math.max(sum.max, p.max || 0);
+  }
+  return sum;
+}
+
+// higher = worse unless low is true (e-mails left)
+function healthLevel_(v, t, low) {
+  if (v == null) return 'unknown';
+  if (low) return v < t[1] ? 'bad' : v < t[0] ? 'warn' : 'ok';
+  return v >= t[1] ? 'bad' : v >= t[0] ? 'warn' : 'ok';
+}
+
+var LIMIT_ERROR_RE = /exceeded maximum execution time|too many times|service invoked|quota|rate limit|limit exceeded|\block\b/i;
+
+function healthStats_() {
+  var H = CONFIG.health, items = [];
+  function add(key, value, level, extra) {
+    var it = { key: key, value: value, level: level };
+    for (var k in (extra || {})) it[k] = extra[k];
+    items.push(it);
+  }
+  var mail = mailQuota_();
+  add('mail', mail, healthLevel_(mail, H.mailLeft, true));
+
+  var jobsRows = null, cells = 0;
+  try {
+    var jobs = ss_().getSheetByName(SHEETS.jobs);
+    jobsRows = jobs ? Math.max(0, jobs.getLastRow() - 1) : 0;
+    (ss_().getSheets ? ss_().getSheets() : []).forEach(function (sh) { cells += sh.getMaxRows() * sh.getMaxColumns(); });
+  } catch (e) { cells = null; }
+  add('jobs', jobsRows, healthLevel_(jobsRows, H.jobsRows));
+  var pct = cells == null ? null : Math.round(cells / CELL_LIMIT * 1000) / 10;
+  add('cells', pct, healthLevel_(pct, H.cellsPct), { cells: cells, limit: CELL_LIMIT });
+
+  var w = perfWeek_();
+  var avg = w.n ? Math.round(w.ms / w.n) : null;
+  add('speed', avg, w.n ? healthLevel_(avg, H.avgMs) : 'unknown', { requests: w.n, max: w.max });
+  var slowPct = w.n ? Math.round(w.slow / w.n * 1000) / 10 : null;
+  add('slow', w.slow, w.n ? healthLevel_(slowPct, H.slowPct) : 'unknown', { pct: slowPct, slowMs: H.slowMs });
+  add('busy', w.busy, healthLevel_(w.busy, H.busy));
+
+  var since = addDays_(new Date(), -7).getTime(), errors = 0, limits = 0;
+  rowsIfSheet_(SHEETS.errors, ERROR_COLS).forEach(function (r) {
+    var at = r.at instanceof Date ? r.at.getTime() : Date.parse(String(r.at || '').replace(' ', 'T'));
+    if (!r.ref || !(at >= since)) return;
+    errors++;
+    if (LIMIT_ERROR_RE.test(String(r.message || ''))) limits++;
+  });
+  add('errors', errors, healthLevel_(errors, H.errors));
+  add('limits', limits, healthLevel_(limits, H.limits));
+
+  var rank = { ok: 0, unknown: 0, warn: 1, bad: 2 }, worst = 'ok';
+  items.forEach(function (it) { if (rank[it.level] > rank[worst]) worst = it.level; });
+  return { level: worst, items: items };
 }

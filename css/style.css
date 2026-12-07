@@ -1415,6 +1415,34 @@ button.dash-stat:focus-visible { outline: 3px solid var(--accent-ring); outline-
 .dash-stat.tone-bad .dash-stat-n { color: var(--error); }
 .dash-stat.tone-ok .dash-stat-n { color: var(--success); }
 
+/* System health card (admin overview) */
+.health-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; }
+.health-head .dash-card-title { margin: 0; }
+.health-list { list-style: none; margin: 0; padding: 0; }
+.health-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center;
+  padding: 10px 0; border-top: 1px solid var(--border);
+}
+.health-row:first-child { border-top: 0; padding-top: 0; }
+.health-label { font-weight: 600; min-width: 0; }
+.health-value { grid-column: 1; grid-row: 2; color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; min-width: 0; }
+.health-row .health-chip { grid-column: 2; grid-row: 1 / span 2; }
+.health-chip {
+  display: inline-block; padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+  font-size: 0.875rem; font-weight: 600; background: var(--bg-soft); color: var(--muted);
+}
+.health-chip.lv-ok   { background: var(--success-soft); color: var(--success); }
+.health-chip.lv-warn { background: var(--st-quoted); color: var(--st-quoted-text); }
+.health-chip.lv-bad  { background: var(--error-soft); color: var(--error); }
+.health-tips { margin-top: 12px; }
+.health-plan { font-weight: 600; }
+.health-foot { margin-bottom: 0; font-size: 0.875rem; }
+@media (min-width: 640px) {
+  .health-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .health-value { grid-column: 2; grid-row: 1; text-align: right; }
+  .health-row .health-chip { grid-column: 3; grid-row: 1; }
+}
+
 .dash-tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; }
 .dash-tab {
   flex: none; min-height: var(--tap); padding: 0 16px; border: 1px solid var(--border); border-radius: 999px;
