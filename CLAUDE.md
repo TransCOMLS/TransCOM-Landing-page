@@ -430,7 +430,15 @@ The owner asked to stop after each phase and show the result before continuing.
 - Offers/news, the visitor count and the signed-in account show the last copy at once, then the fresh one.
 - Quota (2026-11-09): home.js asks Apps Script only when needed — visit once a day per device, offers/news when the
   device copy (`tr_content.at`) is over 10 min old, both together as one `boot` request. Admin overview shows
-  `MailApp.getRemainingDailyQuota()` (`mailQuota`), the limit most likely to run out.
+  `MailApp.getRemainingDailyQuota()` (`mailQuota`), the limit most likely to run out — now inside the health card (below).
+- System health card (owner 2026-12-07, to know when to move off Apps Script — future plan Railway + PostgreSQL + Node, e-mail
+  to an outside provider first): `adminOverview.health` = Code.gs `healthStats_()` → `{level, items:[{key,value,level,…}]}` for mail
+  (quota left), jobs (Jobs rows), cells (all tabs' maxRows×maxCols vs `CELL_LIMIT` 10 M), speed (avg server ms, 7 d), slow (% over
+  `slowMs`), busy (lock refusals), errors (ErrorLog rows 7 d), limits (ErrorLog rows matching `LIMIT_ERROR_RE`). Levels ok/warn/bad/unknown
+  from `CONFIG.health` [warn, bad]; overall = worst row. `doPost` times each action (`perfNote_`, never throws; skips `PERF_SKIP`
+  file transfers): day counts `{n,ms,slow,busy,max}` in cache `perf:<day>` + Script Property `PERF_<day>` (written every 10th
+  request, on busy/slow; 8-day-old property deleted). portal.js `healthCard` (`.health-*` styles, i18n `health.*`) with a tip per
+  warn/bad row and the migration hint when bad. Tests: unit/health.js, e2e/health.js.
 - Code.gs caches checked sign-ins (`sess:<hash>`, 10 min; `dropSessions_` forgets them) and roles (`role:<email>`,
   5 min; `forgetRole_` on admin changes). A role typed straight into the sheet takes up to 5 min.
 - 2026-11-11 pass (owner: features and look must not change): every page's text comes from i18n via JS, so the
@@ -446,7 +454,7 @@ The owner asked to stop after each phase and show the result before continuing.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 40 suites, ~1,300 checks (2026-12-02). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 42 suites, ~1,350 checks (2026-12-07). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.

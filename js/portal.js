@@ -356,6 +356,44 @@
     box.appendChild(c);
     return c;
   }
+  // Owner 2026-12-07: "สุขภาพระบบ" — Apps Script limits at a glance (Code.gs healthStats_), so the owner sees early
+  // when it is time to move the back end to a real server + database.
+  function healthCard(box, h) {
+    var c = el("section", "dash-card health-card");
+    var head = el("div", "health-head");
+    head.appendChild(el("h3", "h4 dash-card-title", t("health.title")));
+    head.appendChild(el("span", "health-chip lv-" + h.level, t("health.level." + h.level)));
+    c.appendChild(head);
+    var ul = el("ul", "health-list"), tips = [];
+    function n(v) { return App.formatNumber(v); }
+    h.items.forEach(function (it) {
+      var v;
+      if (it.value == null) v = t("health.noData");
+      else if (it.key === "mail") v = t("health.v.mail", { n: n(it.value) });
+      else if (it.key === "jobs") v = t("health.v.rows", { n: n(it.value) });
+      else if (it.key === "cells") v = t("health.v.cells", { pct: it.value, n: n(it.cells) });
+      else if (it.key === "speed") v = t("health.v.speed", { s: (it.value / 1000).toFixed(1), n: n(it.requests), max: (it.max / 1000).toFixed(1) });
+      else if (it.key === "slow") v = it.pct == null ? t("health.noData") : t("health.v.slow", { n: n(it.value), pct: it.pct });
+      else v = t("health.v.times", { n: n(it.value) });
+      var li = el("li", "health-row lv-" + it.level);
+      var lab = el("span", "health-label", t("health.k." + it.key, { s: Math.round((it.slowMs || 5000) / 1000) }));
+      li.appendChild(lab);
+      li.appendChild(el("span", "health-value", v));
+      li.appendChild(el("span", "health-chip lv-" + it.level, t("health.level." + it.level)));
+      ul.appendChild(li);
+      if (it.level === "warn" || it.level === "bad") tips.push(t("health.tip." + it.key));
+    });
+    c.appendChild(ul);
+    if (tips.length) {
+      var note = el("div", "notice notice-warn health-tips");
+      tips.forEach(function (x) { note.appendChild(el("p", "", x)); });
+      if (h.level === "bad") note.appendChild(el("p", "health-plan", t("health.plan")));
+      c.appendChild(note);
+    } else c.appendChild(el("p", "note", t("health.allOk")));
+    c.appendChild(el("p", "note health-foot", t("health.foot")));
+    box.appendChild(c);
+    return c;
+  }
   function stat(grid, n, key, tone, onClick) {
     var s = el(onClick ? "button" : "div", "dash-stat" + (tone ? " tone-" + tone : ""));
     if (onClick) { s.type = "button"; s.addEventListener("click", onClick); }
@@ -1977,11 +2015,7 @@
         });
         v.appendChild(vl);
       }
-      // Google's daily email limit (sign-in codes, receipts and status emails all count)
-      if (o.mailQuota != null) {
-        var mq = card(box);
-        mq.appendChild(el("p", "note" + (o.mailQuota < 50 ? " notice notice-warn" : ""), t("dash.mailQuota", { n: App.formatNumber(o.mailQuota) })));
-      }
+      if (o.health) healthCard(box, o.health);
       var c = card(box, "dash.byStatus");
       var ul = el("ul", "dash-bars");
       var max = 1;

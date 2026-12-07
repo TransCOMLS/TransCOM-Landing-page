@@ -1,0 +1,74 @@
+// Owner 2026-12-07: "สุขภาพระบบ" card on the admin overview — e-mail quota, sheet size, server speed, busy refusals,
+// system errors and Google-limit errors over 7 days, each with ok / warn / bad
+const { load } = require('../lib/mock');
+const g = load(require('../lib/paths').CODE_GS);
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const P = g.post, S = g.sheets, C = g.ctx;
+C.setup();
+const signIn = email => { P({ action: 'requestCode', email }); return P({ action: 'verifyCode', email, code: g.lastCode() }).token; };
+const admin = signIn('owner@example.com'), cust = signIn('cust@example.com');
+const item = (h, k) => h.items.find(i => i.key === k);
+const day = (n = 0) => C.Utilities.formatDate(new Date(Date.now() - n * 86400000), 'Asia/Bangkok', 'yyyy-MM-dd');
+
+let o = P({ action: 'adminOverview', token: admin });
+ok(o.ok && o.health && Array.isArray(o.health.items), 'overview carries health');
+ok(['mail', 'jobs', 'cells', 'speed', 'slow', 'busy', 'errors', 'limits'].every(k => item(o.health, k)), 'all eight rows present');
+ok(o.mailQuota === 100 && item(o.health, 'mail').level === 'ok', 'mail quota 100 → ok (mailQuota kept)');
+ok(item(o.health, 'speed').requests > 0 && item(o.health, 'speed').value != null, 'requests are timed (' + item(o.health, 'speed').requests + ')');
+ok(o.health.level === 'ok', 'healthy system → ok overall');
+ok(P({ action: 'adminOverview', token: cust }).error === 'forbidden', 'customers cannot see it');
+
+// requests are counted in cache + snapshotted to a property
+ok(g.cache.get('perf:' + day()) && g.props['PERF_' + day()], 'counts in cache and Script Property for today');
+const n0 = JSON.parse(g.cache.get('perf:' + day()).v).n;
+P({ action: 'uploadFile', token: cust });
+ok(JSON.parse(g.cache.get('perf:' + day()).v).n === n0, 'uploads are not timed');
+P({ action: 'getContent' });
+ok(JSON.parse(g.cache.get('perf:' + day()).v).n === n0 + 1, 'other actions are timed');
+
+// cache lost → continue from the property; the 8-day-old snapshot is dropped on the first request of a day
+g.props['PERF_' + day(8)] = JSON.stringify({ n: 1, ms: 1, slow: 0, busy: 0, max: 1 });
+g.props['PERF_' + day(2)] = JSON.stringify({ n: 40, ms: 60000, slow: 2, busy: 3, max: 9000 });
+g.cache.delete('perf:' + day());
+delete g.props['PERF_' + day()];
+P({ action: 'getContent' });
+ok(!g.props['PERF_' + day(8)], 'snapshot older than 7 days removed');
+o = P({ action: 'adminOverview', token: admin });
+ok(item(o.health, 'busy').value === 3 && item(o.health, 'busy').level === 'warn', 'busy refusals from earlier days count → warn');
+ok(item(o.health, 'slow').value === 2 && item(o.health, 'speed').max === 9000, 'slow requests + slowest time over the week');
+ok(o.health.level === 'warn', 'overall = worst row');
+
+// a lock time-out is noted as busy
+C.ACTIONS.lockTest = () => C.withLock_(() => 1);
+const realLock = C.LockService;
+C.LockService = { getScriptLock: () => ({ tryLock: () => false, waitLock: () => { throw new Error('x'); }, releaseLock() {} }) };
+const r = P({ action: 'lockTest' });
+C.LockService = realLock;
+ok(r.error === 'busy' && JSON.parse(g.cache.get('perf:' + day()).v).busy === 1, 'busy answer is counted');
+
+// errors and Google-limit errors from ErrorLog
+C.ACTIONS.boom = () => { throw new Error('Exceeded maximum execution time'); };
+C.ACTIONS.boom2 = () => { null.x = 1; };
+for (let i = 0; i < 5; i++) P({ action: 'boom' });
+P({ action: 'boom2' });
+o = P({ action: 'adminOverview', token: admin });
+ok(item(o.health, 'errors').value === 6 && item(o.health, 'errors').level === 'warn', '6 errors in 7 days → warn');
+ok(item(o.health, 'limits').value === 5 && item(o.health, 'limits').level === 'bad', '5 limit errors → bad');
+ok(o.health.level === 'bad', 'overall bad');
+
+// mail quota and sheet size
+g.ctx.mailQuota = 10;
+o = P({ action: 'adminOverview', token: admin });
+ok(item(o.health, 'mail').value === 10 && item(o.health, 'mail').level === 'bad', '10 e-mails left → bad');
+g.ctx.mailQuota = 40;
+ok(item(P({ action: 'adminOverview', token: admin }).health, 'mail').level === 'warn', '40 left → warn');
+const cells = item(o.health, 'cells');
+ok(cells.cells === Object.values(S).reduce((t, s) => t + s.getMaxRows() * s.getMaxColumns(), 0) && cells.limit === 10000000, 'cells = all sheets, of 10 million');
+ok(C.healthLevel_(6000, [5000, 10000]) === 'warn' && C.healthLevel_(10000, [5000, 10000]) === 'bad' && C.healthLevel_(null, [1, 2]) === 'unknown', 'thresholds');
+
+// measuring never breaks a request
+const realCache = C.CacheService;
+C.CacheService = { getScriptCache: () => ({ get() { throw new Error('cache down'); }, put() {}, remove() {} }) };
+let threw = false; try { C.perfNote_('getContent', 10, false); } catch (e) { threw = true; }
+ok(!threw, 'a broken cache does not break the timing note');
+C.CacheService = realCache;

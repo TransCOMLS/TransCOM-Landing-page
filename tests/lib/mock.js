@@ -29,7 +29,7 @@ function load(codePath, opts) {
       return rp;
     },
   };
-  const ss = { getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = new Sheet(n)), getSpreadsheetTimeZone: () => 'Asia/Bangkok', getUrl: () => 'https://docs.google.com/spreadsheets/d/SHEET' };
+  const ss = { getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = new Sheet(n)), getSpreadsheetTimeZone: () => 'Asia/Bangkok', getUrl: () => 'https://docs.google.com/spreadsheets/d/SHEET', getSheets: () => Object.values(sheets) };
   const drive = { folders: {}, files: [], seq: 0 };
   function Folder(name, parent) { this.id = 'F' + (++drive.seq); this.name = name; this.parent = parent; this.trashed = false; drive.folders[this.id] = this; }
   Folder.prototype = {
@@ -100,7 +100,7 @@ function load(codePath, opts) {
     console,
     SpreadsheetApp: { getActiveSpreadsheet: () => ss, newDataValidation: chain, newConditionalFormatRule: chain },
     CacheService: { getScriptCache: () => ({ get: k => { const e = cache.get(k); return e && e.exp > Date.now() ? e.v : null; }, put: (k, v, s) => cache.set(k, { v, exp: Date.now() + s * 1000 }), remove: k => cache.delete(k) }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     Utilities: {
       getUuid: () => crypto.randomUUID(),
@@ -121,7 +121,7 @@ function load(codePath, opts) {
       newBlob: (bytes, type, name) => ({ bytes, type, name, getBytes: () => (typeof bytes === 'string' ? Array.from(Buffer.from(bytes, 'utf8')).map(x => x > 127 ? x - 256 : x) : bytes), getAs(t) { return Object.assign({}, this, { type: t, converted: true }); }, setName(n) { this.name = n; return this; }, getName() { return this.name; } }),
       computeHmacSha256Signature: (value, key) => Array.from(crypto.createHmac('sha256', Buffer.from(key.map(x => x & 255))).update(Buffer.from(value.map(x => x & 255))).digest()).map(x => x > 127 ? x - 256 : x),
     },
-    MailApp: { sendEmail: m => mail.push(m) },
+    MailApp: { sendEmail: m => mail.push(m), getRemainingDailyQuota: () => (ctx.mailQuota != null ? ctx.mailQuota : 100) },
     DriveApp: { Access: { ANYONE_WITH_LINK: 'anyone' }, Permission: { VIEW: 'view' }, createFolder: n => new Folder(n, 'root'), getFolderById: id => { if (!drive.folders[id]) throw new Error('no folder'); return drive.folders[id]; },
       getFileById: id => { const f = drive.files.find(x => x.id === id); if (!f) throw new Error('no file'); return f; } },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
