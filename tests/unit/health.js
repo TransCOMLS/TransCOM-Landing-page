@@ -10,10 +10,12 @@ const admin = signIn('owner@example.com'), cust = signIn('cust@example.com');
 const item = (h, k) => h.items.find(i => i.key === k);
 const day = (n = 0) => C.Utilities.formatDate(new Date(Date.now() - n * 86400000), 'Asia/Bangkok', 'yyyy-MM-dd');
 
+g.ctx.mailQuota = 1500;   // the owner's script runs on Google Workspace
 let o = P({ action: 'adminOverview', token: admin });
 ok(o.ok && o.health && Array.isArray(o.health.items), 'overview carries health');
-ok(['mail', 'jobs', 'cells', 'speed', 'slow', 'busy', 'errors', 'limits'].every(k => item(o.health, k)), 'all eight rows present');
-ok(o.mailQuota === 100 && item(o.health, 'mail').level === 'ok', 'mail quota 100 → ok (mailQuota kept)');
+ok(['mail', 'jobs', 'cells', 'speed', 'slow', 'busy', 'triggers', 'errors', 'limits'].every(k => item(o.health, k)), 'all nine rows present');
+ok(o.mailQuota === 1500 && item(o.health, 'mail').level === 'ok' && item(o.health, 'mail').limit === 1500, 'mail 1,500 of 1,500 → ok (mailQuota kept)');
+ok(item(o.health, 'triggers').level === 'unknown' && item(o.health, 'triggers').limit === 360, 'no trigger runs yet → no data, Workspace limit 360 min');
 ok(item(o.health, 'speed').requests > 0 && item(o.health, 'speed').value != null, 'requests are timed (' + item(o.health, 'speed').requests + ')');
 ok(o.health.level === 'ok', 'healthy system → ok overall');
 ok(P({ action: 'adminOverview', token: cust }).error === 'forbidden', 'customers cannot see it');
@@ -57,11 +59,15 @@ ok(item(o.health, 'limits').value === 5 && item(o.health, 'limits').level === 'b
 ok(o.health.level === 'bad', 'overall bad');
 
 // mail quota and sheet size
-g.ctx.mailQuota = 10;
+g.ctx.mailQuota = 60;
 o = P({ action: 'adminOverview', token: admin });
-ok(item(o.health, 'mail').value === 10 && item(o.health, 'mail').level === 'bad', '10 e-mails left → bad');
-g.ctx.mailQuota = 40;
-ok(item(P({ action: 'adminOverview', token: admin }).health, 'mail').level === 'warn', '40 left → warn');
+ok(item(o.health, 'mail').value === 60 && item(o.health, 'mail').level === 'bad', '60 of 1,500 left (4%) → bad');
+g.ctx.mailQuota = 250;
+ok(item(P({ action: 'adminOverview', token: admin }).health, 'mail').level === 'warn', '250 left (17%) → warn');
+C.CONFIG.health.account = 'consumer'; g.ctx.mailQuota = 30;
+let m = item(P({ action: 'adminOverview', token: admin }).health, 'mail');
+ok(m.limit === 100 && m.level === 'ok', 'gmail.com account: 30 of 100 → ok');
+C.CONFIG.health.account = 'workspace'; g.ctx.mailQuota = 1500;
 const cells = item(o.health, 'cells');
 ok(cells.cells === Object.values(S).reduce((t, s) => t + s.getMaxRows() * s.getMaxColumns(), 0) && cells.limit === 10000000, 'cells = all sheets, of 10 million');
 ok(C.healthLevel_(6000, [5000, 10000]) === 'warn' && C.healthLevel_(10000, [5000, 10000]) === 'bad' && C.healthLevel_(null, [1, 2]) === 'unknown', 'thresholds');
@@ -72,3 +78,44 @@ C.CacheService = { getScriptCache: () => ({ get() { throw new Error('cache down'
 let threw = false; try { C.perfNote_('getContent', 10, false); } catch (e) { threw = true; }
 ok(!threw, 'a broken cache does not break the timing note');
 C.CacheService = realCache;
+
+// Google's own limit messages all count as limit errors
+['Service using too much computer time for one day.', 'There are too many scripts running simultaneously for this Google user account.',
+ 'Limit exceeded: Email Attachments Per Message.', 'Service invoked too many times in a short time: Calendar.', 'Exceeded maximum execution time']
+  .forEach(m => ok(C.LIMIT_ERROR_RE.test(m), 'limit message: ' + m.slice(0, 40)));
+ok(!C.LIMIT_ERROR_RE.test('Cannot read properties of null'), 'ordinary error is not a limit');
+
+// triggers: timed per day, failures logged + re-thrown, the 8-day-old day dropped
+g.props['TRIG_' + day(8)] = JSON.stringify({ ms: 1, runs: 1, fails: 0 });
+const tk = 'TRIG_' + day();
+delete g.props[tk];
+C.translatorChecks(); C.checkPayments(); C.purgeDueJobs();
+let tr = JSON.parse(g.props[tk]);
+ok(tr.runs === 3 && tr.fails === 0 && tr.ms >= 0, 'three trigger runs counted');
+ok(!g.props['TRIG_' + day(8)], 'trigger day older than 7 days removed');
+{ const d = C.reportsDigest(); ok(d === 'quiet' || d === 'sent', 'reportsDigest still returns its result'); }
+const errRows = () => S.ErrorLog.data.length;
+const e0 = errRows(), realPurge = C.purgeDueJobs_;
+C.purgeDueJobs_ = () => { throw new Error('Service using too much computer time for one day.'); };
+let thrown = null; try { C.purgeDueJobs(); } catch (e) { thrown = e; }
+C.purgeDueJobs_ = realPurge;
+tr = JSON.parse(g.props[tk]);
+ok(thrown && /computer time/.test(thrown.message), 'a failing trigger still throws (Google e-mails the owner)');
+ok(errRows() === e0 + 1 && S.ErrorLog.data[S.ErrorLog.data.length - 1].some(v => v === 'trigger:purgeDueJobs'), 'and is written to ErrorLog');
+ok(tr.fails === 1, 'failure counted');
+o = P({ action: 'adminOverview', token: admin });
+ok(item(o.health, 'triggers').runs === tr.runs && item(o.health, 'triggers').level === 'ok', 'trigger row: today, ok');
+g.props['TRIG_' + day(3)] = JSON.stringify({ ms: 200 * 60000, runs: 96, fails: 0 });
+let tt = item(P({ action: 'adminOverview', token: admin }).health, 'triggers');
+ok(tt.value === 200 && tt.pct === 55.6 && tt.level === 'warn', 'busiest day 200 of 360 min → warn');
+g.props['TRIG_' + day(3)] = JSON.stringify({ ms: 300 * 60000, runs: 96, fails: 0 });
+ok(item(P({ action: 'adminOverview', token: admin }).health, 'triggers').level === 'bad', '300 of 360 min → bad');
+C.CONFIG.health.account = 'consumer';
+tt = item(P({ action: 'adminOverview', token: admin }).health, 'triggers');
+ok(tt.limit === 90 && tt.level === 'bad', 'gmail.com: 90 min a day');
+C.CONFIG.health.account = 'workspace';
+const realProps = C.PropertiesService;
+C.PropertiesService = { getScriptProperties: () => ({ getProperty() { throw new Error('props down'); } }) };
+let tthrew = false; try { C.trigNote_(5, false); } catch (e) { tthrew = true; }
+C.PropertiesService = realProps;
+ok(!tthrew, 'a broken property store does not break a trigger');
