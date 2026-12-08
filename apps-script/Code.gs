@@ -112,7 +112,9 @@ var CONFIG = {
   // System health card on the admin overview (owner 2026-12-07): [warn, bad] thresholds. Reaching "bad" often =
   // time to plan the move off Apps Script (README "สุขภาพระบบ").
   health: {
-    mailLeft:   [50, 20],          // emails left today (lower is worse)
+    account: 'workspace',          // the script owner's account: 'workspace' or 'consumer' (gmail.com) → HEALTH_LIMITS
+    mailLeftPct: [20, 5],          // % of the day's e-mail recipients still left (lower is worse)
+    triggerPct: [50, 80],          // % of the day's trigger run time used (worst day of the last 7)
     jobsRows:   [5000, 10000],     // rows in the Jobs sheet
     cellsPct:   [50, 80],          // % of the 10 million cells a spreadsheet may hold
     avgMs:      [2000, 4000],      // average server time per request over 7 days
@@ -2465,7 +2467,7 @@ function sendNewJobMails_(r) {
 }
 
 // Installable "On edit" trigger (created by setup): email the customer when the status changes
-function onJobEdit(e) {
+function onJobEdit_(e) {
   if (!e || !e.range) return;
   var sh = e.range.getSheet();
   if (sh.getName() !== SHEETS.jobs) return;
@@ -2762,7 +2764,7 @@ function confirmPage_(jobNo, token) {
    personal details are cleared; job number, dates and status stay.
    ====================================================================== */
 
-function purgeDueJobs() {
+function purgeDueJobs_() {
   var now = new Date();
   withLock_(function () {
     var jobs = table_(SHEETS.jobs, JOB_COLS);
@@ -3668,7 +3670,7 @@ function syncRefund_(refundId) {
 
 /* ---------- every 15 minutes: payments the webhook may have missed, expiry, fees, refunds ---------- */
 
-function checkPayments() {
+function checkPayments_() {
   if (!payReady_()) return;
   var mode = beamMode_(), today = today_(), tz = ss_().getSpreadsheetTimeZone();
   var quotes = rowsIfSheet_(SHEETS.quotes, QUOTE_COLS).map(function (r) { return quoteObj_(r, tz); })
@@ -4553,7 +4555,7 @@ function adminTranslatorUpdate_(req) {
 
 /* ---------- reminders (hourly trigger) ---------- */
 
-function translatorChecks() {
+function translatorChecks_() {
   var tz = ss_().getSpreadsheetTimeZone(), now = new Date(), today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   var tomorrow = Utilities.formatDate(addDays_(now, 1), tz, 'yyyy-MM-dd');
   var sends = [];
@@ -5585,7 +5587,7 @@ function adminReportBatchDone_(req) {
 }
 
 // Monthly summary to the shop (trigger: 1st of each month, morning)
-function reportsDigest() {
+function reportsDigest_() {
   var tz = ss_().getSpreadsheetTimeZone();
   var month = recentMonths_(2, tz)[1];
   var reports = rowsIfSheet_(SHEETS.reports, REPORT_COLS).filter(function (r) { return r.id; }).map(function (r) { return reportObj_(r, tz); });
@@ -6037,7 +6039,57 @@ function healthLevel_(v, t, low) {
   return v >= t[1] ? 'bad' : v >= t[0] ? 'warn' : 'ok';
 }
 
-var LIMIT_ERROR_RE = /exceeded maximum execution time|too many times|service invoked|quota|rate limit|limit exceeded|\block\b/i;
+// Google's quota messages (developers.google.com/apps-script/guides/services/quotas): "Limit exceeded: …",
+// "Service invoked too many times …", "Service using too much computer time for one day" (trigger time),
+// "There are too many scripts running simultaneously …" (30 at once per user), "Exceeded maximum execution time" (6 min).
+var LIMIT_ERROR_RE = /exceeded maximum execution time|too many times|service invoked|too much computer time|too many scripts|running simultaneously|quota|rate limit|limit exceeded|\block\b/i;
+
+// Daily limits per account type (Google's quota table, 2026-12-08). The owner's script runs on Google Workspace.
+var HEALTH_LIMITS = {
+  workspace: { mail: 1500, triggerMin: 360 },
+  consumer:  { mail: 100,  triggerMin: 90 }
+};
+function healthLimits_() { return HEALTH_LIMITS[CONFIG.health.account] || HEALTH_LIMITS.workspace; }
+
+/* Time-based and on-edit triggers keep their names (installed triggers call them by name) and run through
+ * runTrigger_: the run time goes to Script Property TRIG_<day> {ms, runs, fails} (Google allows 6 h of trigger time
+ * a day on Workspace, 90 min on gmail.com) and a failure is written to ErrorLog, then re-thrown so Google's own
+ * failure e-mail still comes. */
+function onJobEdit(e) { return runTrigger_('onJobEdit', onJobEdit_, [e]); }
+function purgeDueJobs() { return runTrigger_('purgeDueJobs', purgeDueJobs_); }
+function checkPayments() { return runTrigger_('checkPayments', checkPayments_); }
+function translatorChecks() { return runTrigger_('translatorChecks', translatorChecks_); }
+function reportsDigest() { return runTrigger_('reportsDigest', reportsDigest_); }
+
+function runTrigger_(name, fn, args) {
+  var t0 = Date.now(), failed = false;
+  try { return fn.apply(null, args || []); }
+  catch (err) { failed = true; logError_('trigger:' + name, err); throw err; }
+  finally { trigNote_(Date.now() - t0, failed); }
+}
+
+function trigNote_(ms, failed) {
+  try {
+    var tz = ss_().getSpreadsheetTimeZone(), props = PropertiesService.getScriptProperties();
+    var day = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), raw = props.getProperty('TRIG_' + day);
+    var p = raw ? JSON.parse(raw) : { ms: 0, runs: 0, fails: 0 };
+    if (!raw && props.deleteProperty) props.deleteProperty('TRIG_' + Utilities.formatDate(addDays_(new Date(), -8), tz, 'yyyy-MM-dd'));
+    p.ms += ms; p.runs++; if (failed) p.fails++;
+    props.setProperty('TRIG_' + day, JSON.stringify(p));
+  } catch (e) { /* measuring must never break a trigger */ }
+}
+
+// worst day of the last 7: trigger minutes used
+function trigWeek_() {
+  var tz = ss_().getSpreadsheetTimeZone(), props = PropertiesService.getScriptProperties(), worst = null;
+  for (var i = 0; i < 7; i++) {
+    var raw = props.getProperty('TRIG_' + Utilities.formatDate(addDays_(new Date(), -i), tz, 'yyyy-MM-dd'));
+    if (!raw) continue;
+    try { var p = JSON.parse(raw); } catch (e) { continue; }
+    if (!worst || p.ms > worst.ms) worst = p;
+  }
+  return worst;
+}
 
 function healthStats_() {
   var H = CONFIG.health, items = [];
@@ -6046,8 +6098,9 @@ function healthStats_() {
     for (var k in (extra || {})) it[k] = extra[k];
     items.push(it);
   }
-  var mail = mailQuota_();
-  add('mail', mail, healthLevel_(mail, H.mailLeft, true));
+  var L = healthLimits_(), mail = mailQuota_();
+  var mailPct = mail == null ? null : Math.round(mail / L.mail * 1000) / 10;
+  add('mail', mail, healthLevel_(mailPct, H.mailLeftPct, true), { pct: mailPct, limit: L.mail });
 
   var jobsRows = null, cells = 0;
   try {
@@ -6065,6 +6118,11 @@ function healthStats_() {
   var slowPct = w.n ? Math.round(w.slow / w.n * 1000) / 10 : null;
   add('slow', w.slow, w.n ? healthLevel_(slowPct, H.slowPct) : 'unknown', { pct: slowPct, slowMs: H.slowMs });
   add('busy', w.busy, healthLevel_(w.busy, H.busy));
+
+  var tw = trigWeek_(), tMin = tw ? Math.round(tw.ms / 6000) / 10 : null;
+  var tPct = tw ? Math.round(tMin / L.triggerMin * 1000) / 10 : null;
+  add('triggers', tMin, tw ? healthLevel_(tPct, H.triggerPct) : 'unknown',
+      { pct: tPct, limit: L.triggerMin, runs: tw ? tw.runs : 0, fails: tw ? tw.fails : 0 });
 
   var since = addDays_(new Date(), -7).getTime(), errors = 0, limits = 0;
   rowsIfSheet_(SHEETS.errors, ERROR_COLS).forEach(function (r) {

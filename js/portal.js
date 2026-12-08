@@ -369,7 +369,8 @@
     h.items.forEach(function (it) {
       var v;
       if (it.value == null) v = t("health.noData");
-      else if (it.key === "mail") v = t("health.v.mail", { n: n(it.value) });
+      else if (it.key === "mail") v = t("health.v.mail", { n: n(it.value), limit: n(it.limit) });
+      else if (it.key === "triggers") v = t("health.v.triggers", { m: it.value, limit: n(it.limit), pct: it.pct, runs: n(it.runs) });
       else if (it.key === "jobs") v = t("health.v.rows", { n: n(it.value) });
       else if (it.key === "cells") v = t("health.v.cells", { pct: it.value, n: n(it.cells) });
       else if (it.key === "speed") v = t("health.v.speed", { s: (it.value / 1000).toFixed(1), n: n(it.requests), max: (it.max / 1000).toFixed(1) });

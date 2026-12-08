@@ -439,6 +439,13 @@ The owner asked to stop after each phase and show the result before continuing.
   file transfers): day counts `{n,ms,slow,busy,max}` in cache `perf:<day>` + Script Property `PERF_<day>` (written every 10th
   request, on busy/slow; 8-day-old property deleted). portal.js `healthCard` (`.health-*` styles, i18n `health.*`) with a tip per
   warn/bad row and the migration hint when bad. Tests: unit/health.js, e2e/health.js.
+  2026-12-08 (owner: the script owner is a **Google Workspace** account; Google's quota page): `CONFIG.health.account`
+  'workspace' | 'consumer' picks `HEALTH_LIMITS` (mail 1,500 / 100 recipients a day, trigger time 360 / 90 min a day); mail is
+  judged as % left (`mailLeftPct` [20, 5]). New row `triggers` (busiest day of 7, % of the limit, `triggerPct` [50, 80]): the 5
+  installed triggers keep their public names (checkPayments, purgeDueJobs, translatorChecks, reportsDigest, onJobEdit) as thin
+  wrappers around `*_` bodies via `runTrigger_(name, fn, args)` — times the run, `trigNote_` adds `{ms, runs, fails}` to Script
+  Property `TRIG_<day>` (never throws; 8-day-old key deleted), failures go to ErrorLog as `trigger:<name>` and are re-thrown.
+  `LIMIT_ERROR_RE` also matches "too much computer time" and "too many scripts … running simultaneously". 9 rows now.
 - Code.gs caches checked sign-ins (`sess:<hash>`, 10 min; `dropSessions_` forgets them) and roles (`role:<email>`,
   5 min; `forgetRole_` on admin changes). A role typed straight into the sheet takes up to 5 min.
 - 2026-11-11 pass (owner: features and look must not change): every page's text comes from i18n via JS, so the
@@ -454,7 +461,7 @@ The owner asked to stop after each phase and show the result before continuing.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 42 suites, ~1,350 checks (2026-12-07). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 42 suites, ~1,370 checks (2026-12-08). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.
