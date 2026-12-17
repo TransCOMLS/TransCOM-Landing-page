@@ -74,6 +74,11 @@
         if (s === "delivered" && status === "delivered") li.className = "done current";
         var dot = el("span", "track-dot");
         dot.setAttribute("aria-hidden", "true");
+        if (li.classList.contains("done")) {
+          // tick that draws itself, one step after another (--i)
+          li.style.setProperty("--i", i);
+          dot.innerHTML = '<svg class="track-tick" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+        }
         li.appendChild(dot);
         var text = el("span", "track-step");
         text.appendChild(el("span", "track-step-name", t("status." + s)));

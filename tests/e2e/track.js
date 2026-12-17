@@ -55,9 +55,12 @@ J.data[1][col('สถานะ')] = 'ส่งใบเสนอราคาแ�
     ok((await p.textContent('.track-no')) === 'TR-2569-0001' && (await p.textContent('#track-card .status-chip')) === 'ส่งใบเสนอราคาแล้ว', tag + ' card: number + status');
     const cls = await p.$$eval('.track-steps li', l => l.map(x => x.className));
     ok(JSON.stringify(cls) === JSON.stringify(['done', 'current', 'todo', 'todo', 'todo', 'todo']), tag + ' timeline ' + cls.join());
+    const ticks = await p.$$eval('.track-steps li', l => l.map(x => !!x.querySelector('.track-tick path[pathLength="1"]') + ':' + x.style.getPropertyValue('--i')));
+    ok(JSON.stringify(ticks) === JSON.stringify(['true:0', 'false:', 'false:', 'false:', 'false:', 'false:']), tag + ' drawn tick only on done steps ' + ticks.join());
     ok((await p.textContent('.track-next')).includes('ใบเสนอราคา') && (await p.textContent('#track-card .job-meta')).includes('ทะเบียนราษฎร'), tag + ' next step + category text');
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     ok(overflow <= 0, tag + ' no horizontal scroll (' + overflow + ')');
+    await p.waitForTimeout(1200); // ticks finish drawing
     await p.screenshot({ path: `${out}/track-${tag}.png`, fullPage: false });
     await p.locator('#track-card').screenshot({ path: `${out}/track-card-${tag}.png` });
 
@@ -79,6 +82,7 @@ J.data[1][col('สถานะ')] = 'ส่งใบเสนอราคาแ�
       await p.waitForSelector('#track-card:not([hidden])');
       const cls2 = await p.$$eval('.track-steps li', l => l.map(x => x.className));
       ok(cls2.every(x => x.startsWith('done')) && (await p.textContent('.track-confirmed')).includes('ยืนยัน'), 'delivered: all steps done + confirmed line');
+      await p.waitForTimeout(1200);
       await p.locator('#track-card').screenshot({ path: `${out}/track-card-delivered.png` });
       // cancelled
       J.data[1][col('สถานะ')] = 'ยกเลิก';

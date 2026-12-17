@@ -64,6 +64,7 @@
 
   /* Notices, badges and job status chips */
   --warn-bg: #fffaeb;  --warn-line: #fedf89;  --warn-text: #5c3d00;
+  --gold: #c98a00;            /* celebration dots (burst), tile hover */
   --badge-bg: #fff4d6; --badge-text: #7a4d00; --special-bg: #fffcf2;
   --st-received: #e8f0fe;   --st-received-text: #1a4fa0;
   --st-quoted: #fef7e0;     --st-quoted-text: #8a5a00;
@@ -136,6 +137,7 @@
   --success-line: #1d5c3b;
 
   --warn-bg: #2e2411;  --warn-line: #6b5020;  --warn-text: #f5d58a;
+  --gold: #f0bb3c;
   --badge-bg: #3d2f12; --badge-text: #f5d58a; --special-bg: #251f12;
   --st-received: #16294a;   --st-received-text: #9ec2ff;
   --st-quoted: #3a2e12;     --st-quoted-text: #f3cf7a;
@@ -188,6 +190,7 @@
     --success-line: #1d5c3b;
 
     --warn-bg: #2e2411;  --warn-line: #6b5020;  --warn-text: #f5d58a;
+    --gold: #f0bb3c;
     --badge-bg: #3d2f12; --badge-text: #f5d58a; --special-bg: #251f12;
     --st-received: #16294a;   --st-received-text: #9ec2ff;
     --st-quoted: #3a2e12;     --st-quoted-text: #f3cf7a;
@@ -1577,6 +1580,16 @@ button.dash-bar-row:hover .dash-bar { background: var(--accent-line); }
   .dash-out { margin-top: 6px; }
   .dash-logout { color: var(--muted); font-weight: 400; }
   .dash-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Icon tiles (2026-12-17, from the Learning Platform): the current page's group / page gets a filled tile */
+  .dash-group-btn .dash-ico, .dash-top .dash-ico {
+    width: 34px; height: 34px; padding: 7px; border-radius: 10px; flex: none;
+    border: 1px solid var(--accent-line); background: var(--surface); color: var(--accent-bright);
+    transition: background-color .2s, border-color .2s, color .2s;
+  }
+  .dash-group-btn:hover .dash-ico, .dash-top:hover .dash-ico { border-color: var(--gold); }
+  .dash-group.has-current > .dash-group-btn .dash-ico,
+  .dash-top[aria-current="page"] .dash-ico { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .dash-logout .dash-ico { color: var(--muted); }
 }
 .flag-review { background: var(--st-review); border-color: var(--st-review-text); color: var(--st-review-text); }
 .dash-attention { border-color: var(--st-review-text); background: var(--st-review); }
@@ -1974,3 +1987,35 @@ body.print-sheet-open { overflow: hidden; }
 .wht-sign { position: relative; }
 .wht-stamp { position: absolute; right: 0; bottom: 0; width: 64px; height: 64px; border: 1px dashed #9aa3b2; border-radius: 50%; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 0.6875rem; line-height: 1.2; color: #9aa3b2; padding: 6px; }
 .wht-note { margin: 10px 0 0; font-size: 0.75rem; color: #566072; }
+
+/* Celebration pieces (2026-12-17, reused from the Learning Platform):
+   marks that draw themselves (path pathLength="1") and an 8-dot burst. */
+.draw-mark path { stroke-dasharray: 1; animation: ic-draw .5s .15s ease-out backwards; }
+@keyframes ic-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ic-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.burst i {
+  position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent-bright); opacity: 0;
+}
+.burst i:nth-child(even) { background: var(--gold); }
+.is-celebrating .burst i { animation: burst-fly .9s .45s ease-out both; }
+.burst i:nth-child(1) { --a: 0deg; }   .burst i:nth-child(2) { --a: 45deg; }
+.burst i:nth-child(3) { --a: 90deg; }  .burst i:nth-child(4) { --a: 135deg; }
+.burst i:nth-child(5) { --a: 180deg; } .burst i:nth-child(6) { --a: 225deg; }
+.burst i:nth-child(7) { --a: 270deg; } .burst i:nth-child(8) { --a: 315deg; }
+@keyframes burst-fly {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-70px) scale(.4); }
+}
+.submit-done-icon { position: relative; }
+.submit-done-icon svg { animation: ic-pop .35s ease-out; }
+.track-steps .done .track-dot { animation: ic-pop .3s calc(var(--i, 0) * .12s) ease-out backwards; }
+.track-steps .done .track-dot::after { content: none; }
+.track-tick { width: 14px; height: 14px; fill: none; stroke: var(--surface); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.track-tick path { stroke-dasharray: 1; animation: ic-draw .35s calc(var(--i, 0) * .12s + .15s) ease-out backwards; }
+.verify-icon { animation: ic-pop .35s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .burst { display: none; }
+  .draw-mark path, .track-tick path, .submit-done-icon svg, .track-steps .done .track-dot, .verify-icon { animation: none; }
+}

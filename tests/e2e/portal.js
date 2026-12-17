@@ -62,6 +62,13 @@ const tokens = { customer: cust, staff, admin };
     ok((await p.textContent('#dash-role')).includes('ลูกค้า'), tag + ' customer: role shown');
     ok(await p.locator('.dash-stat').count() === 4, tag + ' customer overview: 4 stats');
     ok(!(await p.locator('#dash-nav').textContent()).includes('ผู้ใช้และบทบาท'), tag + ' customer has no admin menu');
+    if (w === 1366) { // PC: the current page's icon sits in a filled navy tile
+      await p.waitForTimeout(400);
+      const t = await p.evaluate(() => { const i = document.querySelector('.dash-top[aria-current=page] .dash-ico');
+        const a = document.createElement('i'); a.style.color = 'var(--accent)'; document.body.appendChild(a);
+        const want = getComputedStyle(a).color; a.remove(); return { bg: getComputedStyle(i).backgroundColor, want, w: i.offsetWidth }; });
+      ok(t.bg === t.want && t.w === 34, tag + ' current dashboard item: 34px tile filled with the accent ' + t.bg);
+    }
     if (w === 1366) await p.screenshot({ path: `${out}/c-overview-${tag}.png`, fullPage: true });
     await click(p, 'ปิดงานแล้ว'); await p.waitForTimeout(150);
     ok((await p.locator('#dash-view .job-item-btn').count()) >= 1, tag + ' closed orders listed');

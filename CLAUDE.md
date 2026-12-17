@@ -456,12 +456,18 @@ The owner asked to stop after each phase and show the result before continuing.
   2.44 → 1.56 s, 265 → 215 KB; desktop LCP 0.46 → 0.32 s. 120 screenshots (15 pages × light/dark × th/en ×
   1366/390) pixel-identical before/after. Tried and rejected: svgo on the logos (a few edge pixels change),
   lazy pay.js/verify.js (~10 KB for risky start-up paths from email/QR links).
+- Icons + celebrations (owner 2026-12-17, ideas reused from the Learning Platform, no library): token `--gold` (both themes);
+  `.draw-mark` = SVG paths with `pathLength="1"` draw themselves (`ic-draw`); `.burst` = 8 dots (even ones gold) flying out only
+  under an `.is-celebrating` ancestor — `#submit-done` always, the busy pop-up only with `App.busy.done({celebrate:true})` (pay.js on a
+  confirmed payment). Track: done steps get an SVG tick (`.track-tick`) drawn one after another (`--i`). Verify ✓ / ✗ / clock are drawn.
+  PC dashboard (≥1024px): menu icons sit in 34px tiles, filled navy for the current page / group. Reduced motion: no burst, no drawing.
+  Test: e2e/celebrate.js.
 - Not in the repo: Cloudflare is "DNS only"; turning on the proxy would add a CDN and longer caching, but needs
   care with GitHub Pages HTTPS — owner's decision.
 
 ## Testing
 `node tests/run.js` runs every suite (see `tests/README.md`): `tests/unit/` = Code.gs against a mocked Apps Script
-(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 42 suites, ~1,370 checks (2026-12-08). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
+(`tests/lib/mock.js`), `tests/e2e/` = the site in Playwright Chromium on port 8765 with the same mock. 43 suites, ~1,390 checks (2026-12-17). `tests/lib/browser.js` blocks the live Apps Script / Beam / site, and the runner fails any
 suite that tried. Suites print `PASS `/`FAIL ` lines; update a test in the same commit as an intended change, and add
 one for each new feature. Still check by eye: every page in priority order — PC 1366, 1920, 1280, 1024; phone 390, 320;
 tablet 768 — in both languages and themes; `node --check js/*.js`; i18n keys match between th/en.
