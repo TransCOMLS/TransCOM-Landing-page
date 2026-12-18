@@ -83,6 +83,7 @@ const jobNo = c.jobNo;
   await p.click('#verify-form button[type=submit]');
   await p.waitForSelector('#verify-card.is-revoked');
   ok((await p.textContent('#verify-card')).includes('ถูกยกเลิก'), 'withdrawn certification shown in red');
+  await p.waitForTimeout(700); // let the drawn ✗ finish
   await p.screenshot({ path: `${out}/verify-revoked.png` });
   P({ action: 'certUpdate', token: admin, jobNo, status: 'valid' });
   await ctx.close();

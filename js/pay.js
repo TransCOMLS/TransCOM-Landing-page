@@ -127,7 +127,7 @@
       if (confirming && d.payments.length) {
         state.note = "paid";
         draw();
-        App.busy.done({ title: t("pay.thanks"), text: t("pay.busy.receipt", { no: d.payments[0].receiptNo }) });
+        App.busy.done({ celebrate: true, title: t("pay.thanks"), text: t("pay.busy.receipt", { no: d.payments[0].receiptNo }) });
         return;
       }
       if (confirming && d.failure) {

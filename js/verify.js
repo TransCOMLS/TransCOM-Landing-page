@@ -51,12 +51,12 @@
     var icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("viewBox", "0 0 24 24");
     icon.setAttribute("aria-hidden", "true");
-    icon.setAttribute("class", "verify-icon");
+    icon.setAttribute("class", "verify-icon draw-mark");
     icon.innerHTML = c.status === "valid"
-      ? '<circle cx="12" cy="12" r="10" fill="currentColor" opacity=".15"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+      ? '<circle cx="12" cy="12" r="10" fill="currentColor" opacity=".15"/><path pathLength="1" d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
       : c.status === "revoked"
-        ? '<circle cx="12" cy="12" r="10" fill="currentColor" opacity=".15"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
-        : '<circle cx="12" cy="12" r="10" fill="currentColor" opacity=".15"/><path d="M12 7v5.5l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+        ? '<circle cx="12" cy="12" r="10" fill="currentColor" opacity=".15"/><path pathLength="1" d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'
+        : '<circle cx="12" cy="12" r="10" fill="currentColor" opacity=".15"/><path pathLength="1" d="M12 7v5.5l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
     head.appendChild(icon);
     var ht = el("div");
     ht.appendChild(el("h2", "h3 verify-title", t("verify.result." + c.status)));

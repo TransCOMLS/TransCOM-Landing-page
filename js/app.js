@@ -1401,7 +1401,7 @@
       if (!b.dlg) return;
       busyState.on = true;
       clearTimeout(busyState.timer);
-      b.dlg.classList.remove("is-done", "is-failed");
+      b.dlg.classList.remove("is-done", "is-failed", "is-celebrating");
       b.title.textContent = o.title || "";
       b.text.textContent = o.text || "";
       b.step.textContent = "";
@@ -1424,7 +1424,7 @@
       if (!b.dlg) return Promise.resolve();
       if (!b.dlg.open) busy.open({ title: "", text: "", guard: false });
       busyState.on = false;
-      b.dlg.classList.remove("is-done");
+      b.dlg.classList.remove("is-done", "is-celebrating");
       b.dlg.classList.add("is-failed");
       if (b.beam) b.beam.hidden = true;
       var refText = o.ref || (o.err && o.err.ref) || "";
@@ -1455,6 +1455,7 @@
       if (!b.dlg) return Promise.resolve();
       b.dlg.classList.remove("is-failed");
       b.dlg.classList.add("is-done");
+      b.dlg.classList.toggle("is-celebrating", !!o.celebrate);   // 8-dot burst (payment confirmed)
       if (b.beam) b.beam.hidden = true;
       b.title.textContent = o.title || "";
       b.text.textContent = o.text || "";
