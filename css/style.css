@@ -2019,3 +2019,8 @@ body.print-sheet-open { overflow: hidden; }
   .burst { display: none; }
   .draw-mark path, .track-tick path, .submit-done-icon svg, .track-steps .done .track-dot, .verify-icon { animation: none; }
 }
+
+/* Shared accounts (2026-12-18): user ID in "My details" */
+.acct-uid { margin: 0 0 12px; color: var(--muted); }
+.acct-uid-num { color: var(--text); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+#sso-dialog .modal-foot { display: flex; flex-wrap: wrap; gap: 10px; }

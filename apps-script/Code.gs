@@ -36,6 +36,12 @@ var CONFIG = {
                          // days after the customer confirms the translation
   retentionDays: 90,     // other jobs: delete files and personal data this many days after delivery
   revisionDays: 7,       // customers may ask for corrections within this many days
+  // Shared accounts "transcom-account v1" (owner 2026-12-18; docs/superpowers/specs/2026-12-18-shared-accounts-design.md).
+  // Return URLs must match exactly. Each client's secret is Script Property SSO_SECRET_<CLIENT> (never in the repo).
+  ssoClients: {
+    learn: { name: 'TransCOM Learning Platform', returnUrls: ['https://learn.prathaitranslation.com/#login/sso'] }
+  },
+  ssoCodeSec: 120,       // one-time handoff code lifetime (seconds)
 
   // Job submission (Phase 3)
   certifier: 'TransCOM (ผู้ให้บริการแปลและรับรองคำแปล)',   // shown when a certificate QR is scanned; per job in "Certificates"
@@ -164,7 +170,8 @@ var USER_COLS = [
   ['customerType', 'ประเภทลูกค้า'],     // Phase 5: ทั่วไป / องค์กร/บริษัท / เอเจนซี่/ตัวแทน / นักเรียน/นักศึกษา
   ['passwordHash', 'รหัสผ่าน (เข้ารหัส — ห้ามแก้)'],   // optional; salted + peppered, never the password itself
   ['passwordSetAt', 'ตั้งรหัสผ่านเมื่อ'],
-  ['backupEmail', 'อีเมลสำรอง']          // verified with a code; can receive sign-in codes
+  ['backupEmail', 'อีเมลสำรอง'],          // verified with a code; can receive sign-in codes
+  ['sub', 'รหัสผู้ใช้ (ห้ามแก้)']          // shared accounts (2026-12-18): 7-digit user ID, never changes
 ];
 
 // Profile pictures (owner 2026-12-02): own hidden sheet, so the Users sheet — read on nearly every request — stays light.
@@ -417,6 +424,8 @@ var ACTIONS = {
   requestCode: requestCode_,
   verifyCode: verifyCode_,
   getAccount: getAccount_,
+  ssoCode: ssoCode_,
+  ssoRedeem: ssoRedeem_,
   login: login_,
   verifyResetCode: verifyResetCode_,
   resetPassword: resetPassword_,
@@ -585,8 +594,9 @@ function verifyCode_(req) {
     var isNew = !user;
     var stamp = new Date();
     if (isNew) {
-      appendRow_(users, { email: email, lang: req.lang === 'en' ? 'en' : 'th', createdAt: stamp, lastLoginAt: stamp });
-      user = { email: email, lang: req.lang === 'en' ? 'en' : 'th' };
+      var sub = newSub_(users);
+      appendRow_(users, { email: email, lang: req.lang === 'en' ? 'en' : 'th', createdAt: stamp, lastLoginAt: stamp, sub: keepText_(sub) });
+      user = { email: email, lang: req.lang === 'en' ? 'en' : 'th', sub: sub };
     } else {
       updateRow_(users, user, { lastLoginAt: stamp });
     }
@@ -597,13 +607,122 @@ function verifyCode_(req) {
 }
 
 /* ======================================================================
+   Shared accounts "transcom-account v1" (owner 2026-12-18)
+   Another TransCOM system (the Learning Platform) sends a signed-in person here with ?sso=<client>&state=…&return=…;
+   after the person confirms, ssoCode gives a one-time code (only its hash is kept, 120 s, single use) and the site
+   redirects to the return URL. That system's server then calls ssoRedeem with its secret and gets the person's
+   sub / email / name — never role, phone, address or anything else. Contract + vectors: docs/contracts/.
+   ====================================================================== */
+
+var SUB_RE = /^[1-9][0-9]{6,}$/;
+var SSO_STATE_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+function subStr_(v) {
+  var s = typeof v === 'number' ? String(Math.round(v)) : String(v == null ? '' : v).replace(/^'/, '').trim();
+  return SUB_RE.test(s) ? s : '';
+}
+// Random 7-digit ID, unique in Users (call under the lock)
+function newSub_(users) {
+  var taken = {};
+  users.rows.forEach(function (r) { var s = subStr_(r.sub); if (s) taken[s] = 1; });
+  for (var i = 0; i < 50; i++) {
+    var hex = Utilities.getUuid().replace(/-/g, '');
+    var s = String(1000000 + parseInt(hex.slice(0, 12), 16) % 9000000);
+    if (!taken[s]) { taken[s] = 1; return s; }
+  }
+  fail_('busy');
+}
+function ensureSub_(users, email, user) {
+  var row = find_(users, 'email', email);
+  if (!row) return '';
+  var s = subStr_(row.sub);
+  if (!s) { s = newSub_(users); updateRow_(users, row, { sub: keepText_(s) }); }
+  if (user) user.sub = s;
+  return s;
+}
+function fillSubs_() {
+  var users = table_(SHEETS.users, USER_COLS);
+  if (!('sub' in users.idx)) return;
+  users.rows.forEach(function (r) { if (r.email && !subStr_(r.sub)) updateRow_(users, r, { sub: keepText_(newSub_(users)) }); });
+}
+
+// Check a start request (also used by the page before asking the person)
+function ssoClient_(client, state, ret) {
+  var c = Object.prototype.hasOwnProperty.call(CONFIG.ssoClients, String(client)) ? CONFIG.ssoClients[client] : null;
+  if (!c) fail_('sso_bad_client');
+  if (c.returnUrls.indexOf(String(ret || '')) === -1) fail_('sso_bad_return');
+  if (!SSO_STATE_RE.test(String(state || ''))) fail_('sso_bad_state');
+  return c;
+}
+
+function ssoCode_(req) {
+  var email = auth_(req.token);
+  var client = String(req.client || ''), state = String(req.state || ''), ret = String(req['return'] || '');
+  var c = ssoClient_(client, state, ret);
+  return withLock_(function () {
+    var users = table_(SHEETS.users, USER_COLS);
+    if (!find_(users, 'email', email)) fail_('session_expired');
+    ensureSub_(users, email);
+    var code = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 32).toLowerCase();
+    CacheService.getScriptCache().put('sso:' + hash_(code), JSON.stringify({ email: email, client: client }), CONFIG.ssoCodeSec);
+    var i = ret.indexOf('#');
+    var base = i > -1 ? ret.slice(0, i) : ret, frag = i > -1 ? ret.slice(i) : '';
+    var redirect = base + (base.indexOf('?') > -1 ? '&' : '?') + 'code=' + code + '&state=' + encodeURIComponent(state) + frag;
+    return { ok: true, redirect: redirect, clientName: c.name };
+  });
+}
+
+// Server-to-server. Every answer carries v: 1; one generic sso_code_invalid for every bad-code case.
+function ssoRedeem_(req) {
+  try { return ssoRedeemInner_(req); }
+  catch (err) { if (err && err.code) return { ok: false, v: 1, error: err.code }; throw err; }
+}
+function ssoRedeemInner_(req) {
+  var cache = CacheService.getScriptCache();
+  var all = parseInt(cache.get('ssoAll') || '0', 10);
+  if (all >= 300) fail_('busy');
+  cache.put('ssoAll', String(all + 1), 3600);
+  if (Number(req.v) !== 1) fail_('sso_bad_version');
+  var client = String(req.client || '');
+  if (!Object.prototype.hasOwnProperty.call(CONFIG.ssoClients, client)) fail_('sso_bad_client');
+  var badKey = 'ssobad:' + client, bad = parseInt(cache.get(badKey) || '0', 10);
+  if (bad >= 20) fail_('busy');
+  var secret = PropertiesService.getScriptProperties().getProperty('SSO_SECRET_' + client.toUpperCase()) || '';
+  var given = String(req.secret || '');
+  if (secret.length < 32 || !sameText_(given, secret)) { cache.put(badKey, String(bad + 1), 3600); fail_('sso_bad_client'); }
+  var code = String(req.code || '');
+  if (!/^[0-9a-f]{32}$/.test(code)) fail_('sso_code_invalid');
+  return withLock_(function () {
+    var key = 'sso:' + hash_(code);
+    var entry = parse_(cache.get(key));
+    if (entry) cache.remove(key);        // single use, whatever happens next
+    if (!entry || entry.client !== client) fail_('sso_code_invalid');
+    var users = table_(SHEETS.users, USER_COLS);
+    var u = find_(users, 'email', entry.email);
+    if (!u) fail_('sso_code_invalid');
+    var sub = ensureSub_(users, entry.email);
+    return { ok: true, v: 1, user: { sub: sub, email: email_(u.email, true), name: String(u.name || ''), emailVerified: true },
+             issuedAt: new Date().toISOString() };
+  });
+}
+// Compare without stopping at the first different character
+function sameText_(a, b) {
+  if (a.length !== b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+/* ======================================================================
    Account
    ====================================================================== */
 
 function getAccount_(req) {
   var email = auth_(req.token);
-  var user = find_(table_(SHEETS.users, USER_COLS), 'email', email);
+  var users = table_(SHEETS.users, USER_COLS);
+  var user = find_(users, 'email', email);
   if (!user) fail_('session_expired');
+  if (!subStr_(user.sub)) withLock_(function () { ensureSub_(table_(SHEETS.users, USER_COLS), email, user); });
   return { ok: true, profile: profile_(user), jobs: jobsFor_(email), fresh: isFresh_(req.token) };
 }
 
@@ -988,6 +1107,7 @@ function profile_(u) {
   var email = String(u.email || '');
   return {
     email: email,
+    sub: subStr_(u.sub),
     role: roleOf_(email, u),
     customerType: typeCode_(u.customerType),
     name: String(u.name || ''),
@@ -1654,7 +1774,7 @@ function adminUsers_(req) {
   rowsIfSheet_(SHEETS.avatars, AVATAR_COLS).forEach(function (r) { if (r.email) logos[email_(r.email, true)] = String(r.avatar || ''); });
   var users = table_(SHEETS.users, USER_COLS).rows.filter(function (u) { return u.email; }).map(function (u) {
     var e = email_(u.email, true);
-    return { email: e, name: String(u.name || ''), phone: phone_(u.phone), role: roleOf_(e, u),
+    return { email: e, sub: subStr_(u.sub), name: String(u.name || ''), phone: phone_(u.phone), role: roleOf_(e, u),
              backupEmail: String(u.backupEmail || ''), hasPassword: !!String(u.passwordHash || ''),
              customerType: typeCode_(u.customerType), jobs: counts[e] || 0,
              createdAt: day_(u.createdAt, tz), lastLoginAt: day_(u.lastLoginAt, tz),
@@ -2857,9 +2977,11 @@ function sendCodeMail_(email, code, lang, kind) {
   var subject = th ? W[0] + ' ' + CONFIG.serviceName + ': ' + code : CONFIG.serviceName + ' ' + W[1] + ': ' + code;
   var lines = th
     ? [W[2], code, 'รหัสนี้ใช้ได้ ' + CONFIG.codeTtlMin + ' นาที และใช้ได้ครั้งเดียว',
-       'หากท่านไม่ได้ขอรหัสนี้ โปรดเพิกเฉยต่ออีเมลฉบับนี้' + (kind === 'reset' ? ' รหัสผ่านเดิมยังใช้ได้ตามปกติ' : '')]
+       'หากท่านไม่ได้ขอรหัสนี้ โปรดเพิกเฉยต่ออีเมลฉบับนี้' + (kind === 'reset' ? ' รหัสผ่านเดิมยังใช้ได้ตามปกติ' : '') +
+       ' ' + CONFIG.serviceName + ' จะไม่ขอรหัสนี้จากท่าน อย่าบอกรหัสนี้แก่ผู้ใด']
     : [W[3], code, 'It is valid for ' + CONFIG.codeTtlMin + ' minutes and can be used once.',
-       'If you did not ask for this code, you can ignore this email.' + (kind === 'reset' ? ' Your current password still works.' : '')];
+       'If you did not ask for this code, you can ignore this email.' + (kind === 'reset' ? ' Your current password still works.' : '') +
+       ' ' + CONFIG.serviceName + ' will never ask you for this code. Do not share it with anyone.'];
   var html = mailLayout_({
     th: th,
     preheader: lines[0] + ' ' + code,
@@ -5625,6 +5747,7 @@ function setup() {
   console.log('setup: columns');
   addMissingColumns_(users, USER_COLS);
   addMissingColumns_(jobs, JOB_COLS);
+  fillSubs_();   // shared accounts: every account gets its 7-digit user ID
   // Phase 5: dropdowns for role and customer type on "Users"
   [['บทบาท', ROLES.filter(function (r) { return r.code !== 'customer'; }).map(function (r) { return r.th; })],
    ['ประเภทลูกค้า', CUSTOMER_TYPES.map(function (t) { return t.th; })]].forEach(function (d) {

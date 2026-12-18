@@ -416,6 +416,16 @@ provider manages all jobs from one Google Sheet, with no paid server.
       order email / picture, made on first use — no setup() needed) so the Users sheet stays light; `avatarOf_` reads one cell;
       `setAvatar` (`cleanAvatar_`: data: URL of jpeg/png/webp, magic bytes checked, ≤ `AVATAR_MAX`); removed with deleteAccount,
       moved by adminChangeEmail. Tests: unit/avatar.js, e2e/avatar.js.
+- [x] Shared accounts, main-site side (owner 2026-12-18; spec `docs/superpowers/specs/2026-12-18-shared-accounts-design.md`, contract
+      vectors `docs/contracts/account-v1.vectors.json` — copied unchanged to every system; LP in TransCOMLS/learning-platform, CALMS read-only
+      here). Users column `sub` "รหัสผู้ใช้ (ห้ามแก้)": random 7-digit ID (`SUB_RE`, `newSub_` unique, `keepText_`, never changes; `fillSubs_`
+      in setup(), new accounts at verifyCode, `ensureSub_` on getAccount); `profile.sub`, adminUsers `sub` (portal search by ID). `?sso=<client>&state=…
+      &return=…` → account.js `ssoRead` → sign in → `#sso-dialog` confirm **every time** → action `ssoCode` (checks `CONFIG.ssoClients` exact
+      return URL + state; 32-hex one-time code, only `sso:<hash>` in cache, `ssoCodeSec` 120 s) → redirect `<return>?code=&state=#…`. Server-to-
+      server `ssoRedeem {v:1, client, secret, code}` (secret = Script Property `SSO_SECRET_<CLIENT>`, ≥32 chars; 20 wrong/h per client and 300
+      calls/h → `busy`; one generic `sso_code_invalid`) → `{ok, v:1, user:{sub, email, name, emailVerified}, issuedAt}` — never role/phone/etc.
+      Roles never cross systems. js/config.js `ssoClients` = display names only. Code email says TransCOM never asks for the code.
+      Tests: unit/sso.js, e2e/sso.js.
 - [x] Letterhead (owner 2026-11-19): `docPdf_(html, name)` = HTML → Google Doc (Drive API import with `ScriptApp.getOAuthToken()`) →
       `letterhead_` (A4, logo `img/letterhead-logo.png` fetched from the live site, shop name + contacts, navy/blue bar, footer with
       RECEIPT_ADDRESS + RECEIPT_TAX_ID, Sarabun everywhere) → PDF, temp Doc trashed; plain HTML→PDF if anything fails. Used for the translator

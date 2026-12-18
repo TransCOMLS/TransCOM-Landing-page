@@ -159,11 +159,15 @@
       $("#acct-hello").textContent = name ? t("acct.hello", { name: name }) : t("acct.helloNoName");
       show($("#acct-welcome"), state.isNew && !state.profile.name);
       fillProfileForm();
+      var uid = String(state.profile.sub || "");
+      show($("#acct-uid"), !!uid);
+      $("#acct-uid-num").textContent = uid.length === 7 ? uid.slice(0, 3) + " " + uid.slice(3) : uid;
       renderSecurity();
       renderJobs();
     }
     renderPrefillHint();
     if (signedIn) cacheAccount();
+    ssoCheck(signedIn);
     // js/portal.js draws the dashboard for the person's role
     document.dispatchEvent(new CustomEvent("accountchange", { detail: { signedIn: signedIn, profile: state.profile, jobs: state.jobs } }));
   }
@@ -987,7 +991,69 @@
   }
 
   /* ---------- start ---------- */
+  /* ---------- Shared accounts "transcom-account v1" (2026-12-18) ----------
+     Another TransCOM system sends people here with ?sso=<client>&state=…&return=…. Once signed in, they confirm
+     in #sso-dialog every time; then ssoCode gives the redirect (with a one-time code). The server checks the
+     client, the exact return URL and the state; the page only needs the client's name. */
+  var sso = null;
+  function ssoRead() {
+    var q = location.search || "";
+    if (!/[?&]sso=/.test(q)) return;
+    var get = function (k) { var m = new RegExp("[?&]" + k + "=([^&#]*)").exec(q); try { return m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : ""; } catch (e) { return ""; } };
+    sso = { client: get("sso"), state: get("state"), ret: get("return"), asked: false };
+    try { history.replaceState(null, "", location.pathname + "#account"); } catch (e) { /* sandboxed */ }
+    if (App.showTab) App.showTab("account");
+  }
+  function ssoName() {
+    var c = (App.config.ssoClients || {})[sso.client];
+    return c ? c.name : sso.client;
+  }
+  function ssoCheck(signedIn) {
+    if (!sso || sso.asked) return;
+    if (!signedIn) {
+      var st = $("#acct-signin-status");
+      if (st && !state.token) { st.textContent = t("sso.signInFirst", { client: ssoName() }); st.className = "form-status"; st.hidden = false; }
+      return;
+    }
+    sso.asked = true;
+    ssoOpen();
+  }
+  function ssoOpen() {
+    var d = $("#sso-dialog"), name = ssoName();
+    $("#sso-title").textContent = t("sso.title", { client: name });
+    $("#sso-text").textContent = t("sso.text", { client: name, email: state.profile.email || "" });
+    $("#sso-share").textContent = t("sso.share", { client: name });
+    $("#sso-go").textContent = t("sso.go", { client: name });
+    $("#sso-err").hidden = true;
+    $("#sso-go").disabled = false;
+    App.openDialog(d);
+  }
+  function ssoInit() {
+    var d = $("#sso-dialog");
+    if (!d) return;
+    var close = function () { App.closeDialog(d); sso = null; };
+    $("#sso-cancel").addEventListener("click", close);
+    $("#sso-x").addEventListener("click", close);
+    d.addEventListener("cancel", function (e) { e.preventDefault(); close(); });
+    $("#sso-go").addEventListener("click", function () {
+      var b = this;
+      b.disabled = true; b.setAttribute("aria-busy", "true");
+      api("ssoCode", { token: state.token, client: sso.client, state: sso.state, "return": sso.ret }).then(function (r) {
+        location.assign(r.redirect);
+      }).catch(function (err) {
+        b.disabled = false; b.removeAttribute("aria-busy");
+        var code = err && err.code;
+        var known = /^sso_bad_(client|return|state)$/.test(code || "");
+        var e = $("#sso-err");
+        e.textContent = known ? t("sso.err.sso_bad_client") : t("sso.err.generic") + (App.refNote ? App.refNote(err) : "");
+        e.hidden = false;
+      });
+    });
+    document.addEventListener("langchange", function () { if (sso && d.open) ssoOpen(); });
+  }
+
   function init() {
+    ssoRead();
     state.token = App.storage.get(TOKEN_KEY);
     if (state.token && !/^[0-9a-f]{64}$/.test(state.token)) saveToken(null);
     if (state.token || /[?&]job=/.test(location.search) || location.hash === "#account") needPortal();
@@ -999,6 +1065,7 @@
     initHome();
     initSecurity();
     initPwToggles();
+    ssoInit();
     render();
     updateResend();
     loadAccount();

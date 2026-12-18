@@ -9,6 +9,11 @@ window.APP_CONFIG = {
 
   // URL ของ Google Apps Script Web App (Deploy → Manage deployments — ใช้ URL เดิมเมื่ออัปเดตโค้ด)
   appsScriptUrl: "https://script.google.com/macros/s/AKfycbwIY9ZDR8VmNISMM9Z6om3VG8RcFSuYA6giidzOjInc31JrVoVpdxVp4ne-5PKEhDfDFQ/exec",
+  // บัญชีร่วม (2026-12-18): ระบบอื่นของ TransCOM ที่ใช้บัญชีนี้เข้าสู่ระบบได้ (ชื่อที่แสดงในหน้ายืนยัน;
+  // ที่อยู่ปลายทางที่อนุญาตอยู่ใน apps-script/Code.gs CONFIG.ssoClients)
+  ssoClients: {
+    learn: { name: "TransCOM Learning Platform" }
+  },
 
   // ช่องทางติดต่อ / Contact
   contact: {

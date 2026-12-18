@@ -12,7 +12,7 @@ ok(D && D.data.length === 5 && D.data[1][1] === 'general', 'Discounts sheet seed
 // an old sheet without the new columns gets them added on the right, data kept
 U.data[0] = U.data[0].slice(0, 9); U.data.push(['old@example.com', 'Old', '', '', '', '', 'th', '', '']);
 g.ctx.setup();
-ok(U.data[0].length === 14 && U.data[0][9] === 'บทบาท' && U.data[1][0] === 'old@example.com', 'setup adds missing columns to an existing sheet, data untouched');
+ok(U.data[0].length === 15 && U.data[0][9] === 'บทบาท' && U.data[1][0] === 'old@example.com', 'setup adds missing columns to an existing sheet, data untouched');
 
 // ---- sign in helpers
 const signIn = email => { P({ action: 'requestCode', email }); return P({ action: 'verifyCode', email, code: g.lastCode() }).token; };

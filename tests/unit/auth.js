@@ -9,7 +9,7 @@ ok(['รหัสผ่าน (เข้ารหัส — ห้ามแก�
 // existing sheet without them → setup adds them, data kept
 U.data[0] = H.slice(0, 11); U.data.push(['old@example.com', 'Old', '', '', '', '', 'th', '', '', '', '']);
 g.ctx.setup();
-ok(U.data[0].length === 14 && U.data[0][13] === 'อีเมลสำรอง' && U.data[1][0] === 'old@example.com', 'setup adds the 3 new columns on the right, data untouched');
+ok(U.data[0].length === 15 && U.data[0][13] === 'อีเมลสำรอง' && U.data[1][0] === 'old@example.com', 'setup adds the 3 new columns on the right, data untouched');
 const col = h => U.data[0].indexOf(h);
 const rowOf = e => U.data.find(r => r[0] === e);
 const signIn = (email, as) => { P({ action: 'requestCode', email }); return P({ action: 'verifyCode', email, code: g.lastCode() }); };

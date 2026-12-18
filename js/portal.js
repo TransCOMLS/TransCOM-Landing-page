@@ -2224,8 +2224,10 @@
       listBox.textContent = "";
       var c = card(listBox);
       c.appendChild(q);
-      var words = q.value.trim().toLowerCase();
-      var list = users.filter(function (u) { return !words || (u.email + " " + u.name).toLowerCase().indexOf(words) > -1; });
+      var words = q.value.trim().toLowerCase(), digits = words.replace(/\s/g, "");
+      var list = users.filter(function (u) {
+        return !words || (u.email + " " + u.name).toLowerCase().indexOf(words) > -1 || (/^\d{3,}$/.test(digits) && String(u.sub || "").indexOf(digits) > -1);
+      });
       c.appendChild(el("p", "note", t("dash.count", { n: list.length })));
       var ul = el("ul", "dash-users");
       list.forEach(function (u) {
@@ -2236,6 +2238,7 @@
         who.appendChild(uname);
         who.appendChild(el("span", "dash-user-meta", (u.name ? u.email + " · " : "") + t("dash.jobsN", { n: u.jobs }) + (u.lastLoginAt ? " · " + t("dash.lastLogin", { date: day(u.lastLoginAt) }) : "")));
         var sec = [];
+        if (u.sub) sec.push(t("acct.uid") + " " + u.sub.slice(0, 3) + " " + u.sub.slice(3));
         if (u.hasPassword) sec.push(t("dash.hasPw"));
         if (u.backupEmail) sec.push(t("dash.backupShort", { email: u.backupEmail }));
         if (sec.length) who.appendChild(el("span", "dash-user-meta", sec.join(" · ")));
