@@ -24,13 +24,14 @@
   },
   "redeem": {
     "request": { "action": "ssoRedeem", "v": 1, "client": "learn", "secret": "<SSO_SECRET_LEARN>", "code": "3f9a1c0e7b2d4a6f8e0c1b3d5f7a9c2e" },
-    "ok": { "ok": true, "v": 1, "user": { "sub": "u_7KQ2M9XW", "email": "somchai@example.com", "name": "สมชาย ใจดี", "emailVerified": true }, "issuedAt": "2026-12-18T03:00:00.000Z" },
+    "ok": { "ok": true, "v": 1, "user": { "sub": "4829137", "email": "somchai@example.com", "name": "สมชาย ใจดี", "emailVerified": true }, "issuedAt": "2026-12-18T03:00:00.000Z" },
     "errors": [
       { "why": "wrong or missing secret", "response": { "ok": false, "v": 1, "error": "sso_bad_client" } },
       { "why": "unknown, used, expired or other client's code (one generic answer)", "response": { "ok": false, "v": 1, "error": "sso_code_invalid" } },
       { "why": "too many tries", "response": { "ok": false, "v": 1, "error": "busy" } },
       { "why": "contract version not supported", "response": { "ok": false, "v": 1, "error": "sso_bad_version" } }
     ],
+    "subPattern": "^[1-9][0-9]{6,}$",
     "userKeys": ["sub", "email", "name", "emailVerified"],
     "neverInUser": ["role", "phone", "password", "token", "customerType", "jobs", "address", "taxId"]
   }
